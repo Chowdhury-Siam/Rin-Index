@@ -1,0 +1,10 @@
+import { mount } from 'svelte';
+import '@fontsource-variable/mona-sans';
+import './styles/tokens.css';
+import './styles/app.css';
+import './styles/components.css';
+import './styles/shell.css';
+import './styles/index.css';
+import './styles/options.css';
+import App from './App.svelte';
+mount(App, { target: document.getElementById('app')! });
