@@ -1,0 +1,86 @@
+name: Verify and deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx wrangler types --check
+      - run: npx svelte-check --tsconfig ui/tsconfig.json
+      - run: npx tsc --noEmit
+      - run: npm test
+      # The generator's Worker tests skip without a build, so build it first.
+      - run: npm run build --prefix generator
+      - run: npm test --prefix generator
+      - run: npm run build
+      - run: npx wrangler deploy --dry-run --outdir dist/worker
+      - name: Deploy Worker and assets
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node scripts/deploy-cloudflare.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKER_NAME: ${{ secrets.CLOUDFLARE_WORKER_NAME }}
+          AMATERASU_WORKER_ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+          AMATERASU_WORKER_ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          AMATERASU_WORKER_ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
+          AMATERASU_WORKER_BLOCKED_ASNS: ${{ secrets.BLOCKED_ASNS }}
+          AMATERASU_WORKER_BLOCKED_REGIONS: ${{ secrets.BLOCKED_REGIONS }}
+          AMATERASU_WORKER_CONTACT_LINK: ${{ secrets.CONTACT_LINK }}
+          AMATERASU_WORKER_CORS_DOWNLOADS: ${{ secrets.CORS_DOWNLOADS }}
+          AMATERASU_WORKER_DEBUG: ${{ secrets.DEBUG }}
+          AMATERASU_WORKER_DEFAULT_THEME: ${{ secrets.DEFAULT_THEME }}
+          AMATERASU_WORKER_DIRECT_LINK_PROTECTION: ${{ secrets.DIRECT_LINK_PROTECTION }}
+          AMATERASU_WORKER_DISABLE_ANONYMOUS_DOWNLOAD: ${{ secrets.DISABLE_ANONYMOUS_DOWNLOAD }}
+          AMATERASU_WORKER_DISABLE_AUDIO_DOWNLOAD: ${{ secrets.DISABLE_AUDIO_DOWNLOAD }}
+          AMATERASU_WORKER_DISABLE_VIDEO_DOWNLOAD: ${{ secrets.DISABLE_VIDEO_DOWNLOAD }}
+          AMATERASU_WORKER_DOWNLOAD_ORIGIN: ${{ secrets.DOWNLOAD_ORIGIN }}
+          AMATERASU_WORKER_DRIVES: ${{ secrets.DRIVES }}
+          AMATERASU_WORKER_DRIVE_ID: ${{ secrets.DRIVE_ID }}
+          AMATERASU_WORKER_DRIVE_SCOPE: ${{ secrets.DRIVE_SCOPE }}
+          AMATERASU_WORKER_FILES_PAGE_SIZE: ${{ secrets.FILES_PAGE_SIZE }}
+          AMATERASU_WORKER_FOLDER_PASSWORDS: ${{ secrets.FOLDER_PASSWORDS }}
+          AMATERASU_WORKER_FOOTER_LINK: ${{ secrets.FOOTER_LINK }}
+          AMATERASU_WORKER_FOOTER_TEXT: ${{ secrets.FOOTER_TEXT }}
+          AMATERASU_WORKER_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          AMATERASU_WORKER_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          AMATERASU_WORKER_GOOGLE_LOGIN: ${{ secrets.GOOGLE_LOGIN }}
+          AMATERASU_WORKER_GOOGLE_LOGIN_USERS: ${{ secrets.GOOGLE_LOGIN_USERS }}
+          AMATERASU_WORKER_GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          AMATERASU_WORKER_GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+          AMATERASU_WORKER_HIDE_FOOTER: ${{ secrets.HIDE_FOOTER }}
+          AMATERASU_WORKER_INDEX_PASSWORD: ${{ secrets.INDEX_PASSWORD }}
+          AMATERASU_WORKER_INDEX_PUBLIC: ${{ secrets.INDEX_PUBLIC }}
+          AMATERASU_WORKER_INDEX_USERNAME: ${{ secrets.INDEX_USERNAME }}
+          AMATERASU_WORKER_INDEX_USERS: ${{ secrets.INDEX_USERS }}
+          AMATERASU_WORKER_LINK_EXPIRY_DAYS: ${{ secrets.LINK_EXPIRY_DAYS }}
+          AMATERASU_WORKER_LINK_IP_LOCK: ${{ secrets.LINK_IP_LOCK }}
+          AMATERASU_WORKER_LOGIN_CLIENT_ID: ${{ secrets.LOGIN_CLIENT_ID }}
+          AMATERASU_WORKER_LOGIN_CLIENT_SECRET: ${{ secrets.LOGIN_CLIENT_SECRET }}
+          AMATERASU_WORKER_PROTECT_FILE_LINK: ${{ secrets.PROTECT_FILE_LINK }}
+          AMATERASU_WORKER_RENDER_HEAD_MD: ${{ secrets.RENDER_HEAD_MD }}
+          AMATERASU_WORKER_RENDER_README: ${{ secrets.RENDER_README }}
+          AMATERASU_WORKER_ROOT_LABEL: ${{ secrets.ROOT_LABEL }}
+          AMATERASU_WORKER_SEARCH_ALL_DRIVES: ${{ secrets.SEARCH_ALL_DRIVES }}
+          AMATERASU_WORKER_SEARCH_PAGE_SIZE: ${{ secrets.SEARCH_PAGE_SIZE }}
+          AMATERASU_WORKER_SESSION_DAYS: ${{ secrets.SESSION_DAYS }}
+          AMATERASU_WORKER_SHOW_CREDIT: ${{ secrets.SHOW_CREDIT }}
+          AMATERASU_WORKER_SHOW_FILE_SIZE: ${{ secrets.SHOW_FILE_SIZE }}
+          AMATERASU_WORKER_SHOW_MODIFIED: ${{ secrets.SHOW_MODIFIED }}
+          AMATERASU_WORKER_SHOW_QUOTA: ${{ secrets.SHOW_QUOTA }}
+          AMATERASU_WORKER_SITE_NAME: ${{ secrets.SITE_NAME }}
+          AMATERASU_WORKER_THEME_ACCENT: ${{ secrets.THEME_ACCENT }}
