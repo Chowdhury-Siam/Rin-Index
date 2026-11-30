@@ -1,2 +1,0 @@
-<script lang="ts">import { appState } from '../lib/stores.svelte'; import Icon from './Icon.svelte';</script>
-<div class="toast-region" aria-live="polite" aria-atomic="false">{#each appState.toasts as toast (toast.id)}<div class="toast-message panel" data-tone={toast.tone}><Icon name={toast.tone === 'success' ? 'check' : 'alert'} /><span>{toast.text}</span><button class="btn-icon" type="button" aria-label="Dismiss notification" onclick={() => appState.toasts = appState.toasts.filter(t => t.id !== toast.id)}><Icon name="x" size={16} /></button></div>{/each}</div>
