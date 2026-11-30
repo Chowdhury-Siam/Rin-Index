@@ -1,0 +1,7 @@
+GOOGLE_CLIENT_ID=""
+GOOGLE_CLIENT_SECRET=""
+GOOGLE_REFRESH_TOKEN=""
+ADMIN_USERNAME="admin"
+ADMIN_PASSWORD=""
+# Use full Drive scope for writes; token scope is checked as well.
+DRIVE_SCOPE="readonly"
