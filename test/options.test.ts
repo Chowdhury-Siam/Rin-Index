@@ -135,7 +135,12 @@ test('download domain links are signed download.aspx links that pass the gate on
   assert.equal(link.origin + link.pathname, 'https://dl.example.test/download.aspx');
   assert.equal(link.searchParams.get('file'), 'file-a');
   assert.equal((await app.request('https://dl.example.test' + link.pathname + link.search, {}, env)).status, 200);
-  assert.equal((await app.request('https://dl.example.test' + link.pathname + link.search.replace(/mac=../, 'mac=00'), {}, env)).status, 401);
+  const signature = link.searchParams.get('mac');
+  assert.ok(signature);
+  const tamperedLink = new URL(link);
+  const differentDigit = signature[0] === '0' ? '1' : '0';
+  tamperedLink.searchParams.set('mac', differentDigit + signature.slice(1));
+  assert.equal((await app.request(tamperedLink.toString(), {}, env)).status, 401);
   assert.equal((await app.request('https://dl.example.test' + link.pathname + link.search.replace('file=file-a', 'file=outside'), {}, env)).status, 401, 'a signature only opens its own file');
 });
 
