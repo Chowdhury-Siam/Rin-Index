@@ -73,17 +73,29 @@ export async function throttle(c: Context<AppEnv>) {
 }
 
 export const session = createMiddleware<AppEnv>(async (c, next) => {
-  c.set('admin', await verifySession(c.env, getCookie(c, COOKIE)));
+  // This authority is request-local and never creates a browser session.
+  const path = c.req.path;
+  const allowed = path.startsWith('/api/uploads/') || (c.req.method === 'GET' && path === '/api/files');
+  const authorization = c.req.header('Authorization') || '';
+  if (allowed && c.env.API_TOKEN && /^Bearer(?:\s|$)/i.test(authorization)) {
+    const match = /^Bearer ([^\s,]+)$/i.exec(authorization);
+    if (!match || !await safeEqual(match[1], c.env.API_TOKEN)) throw new HTTPException(401, { message: 'Invalid API token.' });
+    c.set('admin', true);
+  } else {
+    c.set('admin', await verifySession(c.env, getCookie(c, COOKIE)));
+  }
   c.set('viewer', await verifyViewer(c.env, getCookie(c, VIEWER_COOKIE)));
   await next();
 });
 export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
-  if (!settings(c.env).adminEnabled) throw new HTTPException(503, { message: 'Admin access is not configured.' });
+  if (!c.get('admin') && !settings(c.env).adminEnabled) throw new HTTPException(503, { message: 'Admin access is not configured.' });
   if (!c.get('admin')) throw new HTTPException(401, { message: 'Sign in as an administrator to continue.' });
   await next();
 });
 export const sameOrigin = createMiddleware<AppEnv>(async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+    // CLI Bearer requests normally have neither header and already pass this check.
+    // Keep rejecting cross-site browser mutations, even with an Authorization header.
     const origin = c.req.header('Origin');
     if ((origin && origin !== new URL(c.req.url).origin) || c.req.header('Sec-Fetch-Site') === 'cross-site') throw new HTTPException(403, { message: 'Cross-site requests are refused.' });
   }
