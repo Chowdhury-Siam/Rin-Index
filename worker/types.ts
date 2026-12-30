@@ -10,6 +10,8 @@ export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | '
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   GOOGLE_REFRESH_TOKEN: string;
+  /** Optional automation bearer secret; never exposed to the web UI. */
+  API_TOKEN?: string;
   ADMIN_USERNAME?: string;
   ADMIN_PASSWORD?: string;
   INDEX_PUBLIC?: string;
