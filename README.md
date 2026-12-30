@@ -246,6 +246,7 @@ npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put GOOGLE_REFRESH_TOKEN
 npx wrangler secret put ADMIN_PASSWORD        # optional: turns on admin sign-in
+npx wrangler secret put API_TOKEN             # optional: automation uploads/listing (see below)
 
 # Check everything, then deploy
 npm run check
@@ -278,7 +279,7 @@ The settings below are optional. Each name is a separate repository secret. See 
 
 | Settings | Repository secret names |
 |---|---|
-| Drive and uploads | `DRIVE_ID`, `DRIVES`, `DRIVE_SCOPE`, `ROOT_LABEL`, `SEARCH_ALL_DRIVES` |
+| Drive and uploads | `DRIVE_ID`, `DRIVES`, `DRIVE_SCOPE`, `ROOT_LABEL`, `SEARCH_ALL_DRIVES`, `API_TOKEN` |
 | Admin and visitor access | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `INDEX_PUBLIC`, `INDEX_USERNAME`, `INDEX_PASSWORD`, `INDEX_USERS`, `PROTECT_FILE_LINK`, `SESSION_DAYS`, `GOOGLE_LOGIN`, `GOOGLE_LOGIN_USERS`, `ADMIN_EMAILS`, `LOGIN_CLIENT_ID`, `LOGIN_CLIENT_SECRET` |
 | Appearance | `SITE_NAME`, `DEFAULT_THEME`, `THEME_ACCENT`, `SHOW_FILE_SIZE`, `SHOW_MODIFIED`, `SHOW_QUOTA`, `RENDER_README`, `RENDER_HEAD_MD`, `FOOTER_TEXT`, `FOOTER_LINK`, `CONTACT_LINK`, `SHOW_CREDIT`, `HIDE_FOOTER` |
 | Downloads and diagnostics | `DISABLE_VIDEO_DOWNLOAD`, `DISABLE_AUDIO_DOWNLOAD`, `DOWNLOAD_ORIGIN`, `DEBUG`, `LINK_EXPIRY_DAYS`, `LINK_IP_LOCK`, `DISABLE_ANONYMOUS_DOWNLOAD`, `CORS_DOWNLOADS`, `DIRECT_LINK_PROTECTION` |
@@ -305,6 +306,78 @@ For **Method A**:
 > - **Changing settings later:** generate again and paste over the old code. Anything you set under **Settings → Variables and Secrets** overrides the values inside the file, so you can rotate a password without regenerating.
 > - **Using Google sign-in for visitors:** add `https://<your-worker>/api/auth/google/callback` as a redirect URI on the OAuth client.
 > - **Using a download domain:** deploy the same `worker.js` to a second Worker and attach the domain under **Settings → Domains & Routes**.
+
+---
+
+## Automation uploads
+
+Muse, Colab and other trusted scripts can use the existing resumable upload API without signing in through a browser. This is available with the GitHub Actions or Wrangler project deployment. The UI, existing cookies and upload protocol stay unchanged.
+
+### Enable the token
+
+1. Generate a high-entropy token (for example, `openssl rand -hex 32`). Save it privately.
+2. In GitHub **Settings → Secrets and variables → Actions → Repository secrets**, add `API_TOKEN` with that value and ensure `DRIVE_SCOPE` is `drive`. The Google account must actually have full Drive scope and write permission on the destination.
+3. Keep `CLOUDFLARE_WORKER_NAME` set to the existing Worker and push to `main` (or run **Verify and deploy**). The other Google/Cloudflare secrets remain unchanged.
+
+If using Wrangler directly, select your existing Worker (for the default config, `rin-index`; substitute your actual name). Deploy the updated project with your existing configuration and then install the optional token:
+
+```bash
+npm ci
+npm run check
+npm test
+npm run build
+# First ensure wrangler.jsonc uses your existing name, drive ID, scope and settings.
+# If all settings are existing Worker secrets (as with GitHub Actions), remove the
+# local default "vars" block to avoid replacing those settings on a manual deploy.
+WORKER_NAME=rin-index
+npx wrangler deploy --name "$WORKER_NAME" --keep-vars
+npx wrangler secret put API_TOKEN --name "$WORKER_NAME"
+```
+
+These credentials are different: `API_TOKEN` is for Rin Index automation, while `CLOUDFLARE_API_TOKEN` authorizes deployment. Never put either in the frontend, URLs, scripts committed to Git, or public Colab notebooks. To revoke automation, remove the repository secret and run `npx wrangler secret delete API_TOKEN --name "$WORKER_NAME"`. Rotating the API token immediately rejects the old token; the existing sealed upload sessions may still be resumed with the new token until they expire.
+
+### Existing API contract
+
+Send `Authorization: Bearer <API_TOKEN>` with each request. Only the upload namespace and GET `/api/files` grant request-local admin access. This includes listing password-protected folders, just as a signed-in admin can. It does not create cookies or grant rename, trash/delete-file, move, search, settings, raw media or other admin permissions. Region/IP restrictions and existing Drive scope checks remain in force. No CORS permissions are added; use a trusted server-side script without browser Origin headers.
+
+| Method and endpoint | Request | Response |
+|---|---|---|
+| POST `/api/uploads/session?drive=0` | JSON `{"name":"file.bin","size":1073741824,"path":"/","type":"application/octet-stream"}` | `{token,total,chunkSize,maxChunk}` |
+| PUT `/api/uploads/chunk?drive=0` | Raw bytes, exact Content-Length and Content-Range; include `X-Upload-Token` from the session | HTTP 308 with `{done:false,committed}` or HTTP 200/201 with `{done:true,committed,file}` |
+| GET `/api/uploads/status?drive=0` | Same Bearer and X-Upload-Token headers | Same progress/completion JSON; always check after interrupted writes |
+| DELETE `/api/uploads/session?drive=0` | Same Bearer and X-Upload-Token headers | `{cancelled:true}` (cancels the upload session, not a Drive file) |
+| GET `/api/files?path=/&drive=0` | Bearer header | Existing folder listing JSON, including `files` and pagination |
+
+The destination folder must exist. Use the same drive index throughout; path is an absolute index folder path (e.g. `/Projects/`). Existing filename collision rules still return 409; there is no overwrite option. Non-final chunks must be multiples of 256 KiB, and the existing maximum chunk is 95 MiB. A 64 MiB chunk is suitable for large files including 15 GB: only one chunk is sent per request, not the whole file. The current engine's existing file-size ceiling is unchanged. A session expires after seven days; the Worker returns 410 for expired/invalid sessions.
+
+When configured, an incorrect or malformed Bearer token on these routes returns 401. When unset, normal access rules remain exactly as before: public file listings are still public; private listings and uploads still require their original authentication (upload routes return the existing 503 if admin sign-in is not configured at all).
+
+### Upload a 1 GiB file with resumable 64 MiB chunks
+
+The included Python and curl scripts query Drive's committed offset before resuming, retry transient failures, and persist a private resume token locally. Re-run the same command after an interruption rather than starting a new session. They do not automatically restart an expired session, overwrite existing files, or follow HTTP redirects. Keep the same source bytes, destination, state file and drive index; use only one uploader per session.
+
+```bash
+# Bash / Linux / Colab. Substitute your own URL.
+export RIN_INDEX_URL=https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev
+read -rsp 'Rin Index API token: ' API_TOKEN; echo
+export API_TOKEN
+truncate -s 1G sample-1GiB.bin  # creates a 1 GiB test file
+python3 -m pip install requests
+python3 examples/upload.py "$RIN_INDEX_URL" sample-1GiB.bin --path /
+# Alternatively, on Linux with curl, jq and GNU coreutils:
+bash examples/upload-curl.sh "$RIN_INDEX_URL" sample-1GiB.bin /
+```
+
+Use Python OR curl for a given test file (use a new name for a second upload). An ordinary 1 GiB upload consists of sixteen 64 MiB chunk requests. The scripts save their state alongside the input, or use `--state /private/location/upload.json` (Python) or the fifth positional argument (curl, after drive number). On Colab, use a persistent private directory to resume across runtime restarts; obtain the token from Colab Secrets (e.g. `os.environ["API_TOKEN"] = userdata.get("API_TOKEN")` after `from google.colab import userdata`). Never share the resume-state file.
+
+Check the listing manually:
+
+```bash
+curl -sS --get "$RIN_INDEX_URL/api/files" \
+  -H "Authorization: Bearer $API_TOKEN" --data-urlencode 'path=/' --data 'drive=0'
+```
+
+See [Python example](examples/upload.py) and [curl example](examples/upload-curl.sh) for the complete status/retry loops. A 308 response is upload progress, not an HTTP redirect to follow. Only delete the local state once a final completion response arrives. If status returns 410, check the destination before intentionally starting again to avoid duplicates.
 
 ---
 
@@ -338,6 +411,7 @@ Every setting is a Worker Variable (or Secret). The generator fills them in for 
 |---|---|---|---|
 | `ADMIN_USERNAME` | text | `admin` | Admin username. |
 | `ADMIN_PASSWORD` 🔒 | text | n/a | Turns on admin password sign-in. |
+| `API_TOKEN` 🔒 | random secret | off | Optional Bearer authentication for the existing resumable upload routes and GET /api/files only. See [automation uploads](#automation-uploads). |
 | `INDEX_PUBLIC` | `true` \| `false` | public | `false` makes the index private. |
 | `INDEX_USERS` 🔒 | JSON | n/a | `[{"username":"ana","password":"…"}]` visitor accounts. Any account makes the index private. |
 | `INDEX_USERNAME` / `INDEX_PASSWORD` 🔒 | text | `viewer` / n/a | A single visitor account (older setups). Still supported. |
