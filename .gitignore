@@ -11,3 +11,7 @@ test-results/
 .playwright-cli/
 output/
 .impeccable/
+
+# Private local automation session state
+*.rin-upload.json
+*.rin-curl.json
