@@ -8,6 +8,15 @@
   import { bytes, date } from '../lib/format';
   import { itemUrl, downloadUrl, canDownload } from '../lib/api';
   import { appState } from '../lib/stores.svelte';
+  import { folderOrder } from '../lib/folder-playback';
+  function previewHref(file: DriveFile, sort: string, dir: string) {
+    const href = itemUrl(file);
+    if (!sort || !file.mimeType.startsWith('video/')) return href;
+    const url = new URL(href, location.origin), order = folderOrder(sort, dir);
+    url.searchParams.set('sort', order.sort); url.searchParams.set('dir', order.dir);
+    if (file.path) url.searchParams.set('id', file.id);
+    return url.pathname + url.search;
+  }
   let { files, grid = false, selected = [], onselect, onmanage, manageable = false, sort = '', dir = 'asc', onsort }: { files: DriveFile[]; grid?: boolean; selected?: string[]; onselect?: (id: string) => void; onmanage?: (action: 'rename' | 'move' | 'trash', file: DriveFile) => void; manageable?: boolean; sort?: string; dir?: string; onsort?: (field: string) => void } = $props();
   const showSize = $derived(appState.config?.display?.showSizes !== false), showDate = $derived(appState.config?.display?.showModified !== false);
 </script>
@@ -16,7 +25,7 @@
   <ul class="rows" aria-label="Files">
     {#each files as file (file.id)}
       {@const folder = file.mimeType === FOLDER_MIME}
-      {@const href = itemUrl(file)}
+      {@const href = previewHref(file, sort, dir)}
       <li class="row card file-row" class:is-selected={selected.includes(file.id)}>
         {#if onselect}<Checkbox class="file-select" label={'Select ' + file.name} checked={selected.includes(file.id)} onchange={() => onselect?.(file.id)} />{:else}<span class="check-spacer"></span>{/if}
         <a class="file-identity" {href}><span class="tile file-tile">{#if grid && file.mimeType.startsWith('image/')}<img src={'/api/thumb/' + file.id} alt="" loading="lazy" onerror={(e) => (e.currentTarget as HTMLImageElement).style.display = 'none'} />{/if}<Icon name={fileIcon(file.mimeType, file.name)} size={grid ? 30 : 20} /></span><span class="row-main"><span class="row-title truncate" title={file.name}>{file.name}</span>{#if grid}<span class="row-note">{folder ? 'Folder' : showSize ? bytes(file.size) : ''}</span>{/if}</span></a>
