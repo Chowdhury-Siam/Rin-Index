@@ -8,7 +8,9 @@ export interface DriveFile {
   mimeType: string;
   parents?: string[];
   size?: string;
+  quotaBytesUsed?:string;
   folderSize?: number | null;
+  coverId?:string;
   modifiedTime?: string;
   createdTime?: string;
   md5Checksum?: string;
@@ -31,11 +33,15 @@ export interface Breadcrumb { name: string; path: string; id: string; duplicate?
 export interface Listing extends DriveListResponse { folder: DriveFile; breadcrumbs: Breadcrumb[]; path: string; drive: number; totalSize: number | null }
 export interface DisplayConfig { theme: 'dark' | 'light' | 'system'; accent: string; hue: number; tint: number; showSizes: boolean; showModified: boolean; showQuota: boolean; renderReadme: boolean; renderHead: boolean; videoDownload: boolean; audioDownload: boolean }
 export interface FooterConfig { hidden: boolean; text: string; link: string; contact: string; credit: boolean }
-export const USER_PERMISSIONS = ['upload', 'rename', 'move', 'trash', 'createFolder'] as const;
+export const USER_PERMISSIONS = ['upload', 'rename', 'move', 'trash', 'createFolder', 'copy'] as const;
 export type UserPermission = typeof USER_PERMISSIONS[number];
-export interface ManagedUser { id: string; username: string; permissions: UserPermission[]; enabled: boolean }
+export interface ManagedUser { id: string; username: string; permissions: UserPermission[]; enabled: boolean; policy?: UserPolicy; storage?:{used:number;reserved:number} }
+export interface UserPolicy { expires:number; driveIds:string[]; folderIds:string[]; maxFileBytes:number; dailyBytes:number; storageBytes:number; restrictRead:boolean }
+export interface SitePreferences {siteName?:string;accent?:string;theme?:'dark'|'light'|'system'|'amoled';announcement?:string;logo?:string;favicon?:string;hideSidebar?:string[];homepage?:'files'|'favorites'|'history';grid?:boolean;language?:'en'|'bn'}
+export interface Activity {id:string;at:number;actor:string;action:string;detail:string;bytes:number}
+export interface TrashItem {id:string;name:string;mime:string;parent:string;drive:number;at:number;actor:string}
 export interface PublicConfig {
-  permissions?: UserPermission[]; managedUsersEnabled?: boolean;
+  permissions?: UserPermission[]; managedUsersEnabled?: boolean; memberPolicy?:UserPolicy; sitePreferences?:SitePreferences;
   siteName: string; rootLabel: string; public: boolean; readOnly: boolean; admin: boolean; adminEnabled: boolean; adminPassword: boolean; version: string;
   viewer: string | null; signInRequired: boolean; signIn: { password: boolean; google: boolean; adminGoogle: boolean };
   multiDrive: boolean; searchAll: boolean; drives: { name: string }[]; folderPasswords: boolean; pageSize: number; display: DisplayConfig; footer: FooterConfig;
