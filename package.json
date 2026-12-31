@@ -11,7 +11,7 @@
     "dev:worker": "wrangler dev",
     "types": "wrangler types",
     "check": "svelte-check --tsconfig ./ui/tsconfig.json && tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
+    "test": "node --import tsx --test test/*.test.ts",
     "build": "vite build",
     "deploy": "npm run build && wrangler deploy",
     "preview": "vite preview --host 127.0.0.1"
