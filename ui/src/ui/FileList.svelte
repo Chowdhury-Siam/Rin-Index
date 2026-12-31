@@ -3,11 +3,10 @@
   import type { DriveFile } from '../../../shared/types';
   import { FOLDER_MIME } from '../../../shared/types';
   import Icon, { fileIcon } from './Icon.svelte';
-  import CopyButton from './CopyButton.svelte';
   import FileActions from './FileActions.svelte';
   import Checkbox from './Checkbox.svelte';
   import { bytes, date } from '../lib/format';
-  import { itemUrl, downloadUrl, canDownload, canWrite } from '../lib/api';
+  import { itemUrl, downloadUrl, canDownload } from '../lib/api';
   import { appState } from '../lib/stores.svelte';
   import { folderOrder } from '../lib/folder-playback';
   function previewHref(file: DriveFile, sort: string, dir: string) {
@@ -31,8 +30,11 @@
         {#if onselect}<Checkbox class="file-select" label={t("Select ") + file.name} checked={selected.includes(file.id)} onchange={() => onselect?.(file.id)} />{:else}<span class="check-spacer"></span>{/if}
         <a class="file-identity" {href} draggable={!!ondropmove} ondragstart={e=>{if(ondropmove&&e.dataTransfer){e.dataTransfer.setData('application/x-rin-item',file.id);e.dataTransfer.effectAllowed='move';}}}><span class="tile file-tile">{#if grid && (file.coverId||file.mimeType.startsWith('image/'))}<img src={'/api/thumb/' + (file.coverId||file.id)} alt="" loading="lazy" onerror={(e) => (e.currentTarget as HTMLImageElement).style.display = 'none'} />{/if}<Icon name={fileIcon(file.mimeType, file.name)} size={grid ? 30 : 20} /></span><span class="row-main"><span class="row-title truncate" title={file.name}>{file.name}</span>{#if grid}<span class="row-note">{folder ? t("Folder") : showSize ? bytes(file.size) : ''}</span>{/if}</span></a>
         {#if showSize}<span class="file-size numeric">{folder ? bytes(file.folderSize) : bytes(file.size)}</span>{/if}{#if showDate}<time class="file-date numeric" datetime={file.modifiedTime}>{date(file.modifiedTime)}</time>{/if}
-        <FileActions {file} {manageable} {onmanage} />
-        <div class="row-actions"><a class="btn btn-icon" {href} title={folder ? t("Open folder") : t("Preview file")} aria-label={(folder ? t("Open ") : t("Preview ")) + file.name}><Icon name={folder ? 'chevron' : 'eye'} size={16} /></a>{#if canDownload(file, appState.config)}<a class="btn btn-icon" href={downloadUrl(file)} download title={t("Download")} aria-label={t("Download ") + file.name}><Icon name="download" size={16} /></a>{/if}<CopyButton compact value={location.origin + href} label={t("Copy share link for ") + file.name} />{#if manageable && onmanage}{#if canWrite(appState.config, 'rename') && file.capabilities?.canRename !== false}<button class="btn-icon" type="button" title={t("Rename")} aria-label={t("Rename ") + file.name} onclick={() => onmanage?.('rename', file)}><Icon name="pencil" size={16} /></button>{/if}{#if canWrite(appState.config,'copy')}<button class="btn-icon" type="button" title={t("Copy item")} aria-label={t("Copy ")+file.name} onclick={()=>onmanage?.('copy',file)}><Icon name="copy" size={16}/></button>{/if}{#if canWrite(appState.config, 'move')}<button class="btn-icon" type="button" title={t("Move")} aria-label={t("Move ") + file.name} onclick={() => onmanage?.('move', file)}><Icon name="move" size={16} /></button>{/if}{#if canWrite(appState.config, 'trash')}<button class="btn-icon danger-text" type="button" title={t("Move to trash")} aria-label={t("Move ") + file.name + t(" to trash")} onclick={() => onmanage?.('trash', file)}><Icon name="trash" size={16} /></button>{/if}{/if}</div>
+        <div class="row-actions file-row-actions">
+          <a class="btn btn-icon file-primary-action" {href} title={folder ? t("Open folder") : t("Preview file")} aria-label={(folder ? t("Open ") : t("Preview ")) + file.name}><Icon name={folder ? 'chevron' : 'eye'} size={16} /></a>
+          {#if canDownload(file, appState.config)}<a class="btn btn-icon file-primary-action" href={downloadUrl(file)} download title={t("Download")} aria-label={t("Download ") + file.name}><Icon name="download" size={16} /></a>{/if}
+          <FileActions {file} {href} {manageable} {onmanage} />
+        </div>
       </li>
     {/each}
   </ul>
