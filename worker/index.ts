@@ -11,7 +11,10 @@ import media from './routes/media';
 import uploads from './routes/uploads';
 import manage from './routes/manage';
 import users from './routes/users';
+import workspace from './routes/workspace';
+import shares from './routes/shares';
 import { gdi } from './routes/gdi';
+import {audit} from './services/workspace';
 import { settings } from './settings';
 import { brand } from './brand';
 export { brand };
@@ -39,14 +42,17 @@ app.route('/', media);
 app.route('/api/uploads', uploads);
 app.route('/api/manage', manage);
 app.route('/api/admin/users', users);
+app.route('/api/admin/workspace',workspace);
+app.route('/api',shares);
 app.notFound(async c => {
   if (c.req.path.startsWith('/api/') || /^\/(raw|thumb)\//.test(c.req.path)) return c.json({ error: 'Route not found.' }, 404);
   return brand(c.env, await c.env.ASSETS.fetch(c.req.raw));
 });
-app.onError((error, c) => {
+app.onError(async (error, c) => {
   const status = error instanceof HTTPException ? error.status : 502;
+  if(status>=500)await audit(c,'error','HTTP '+status+' '+c.req.method);
   // Debug mode writes details to the Worker logs (Cloudflare dashboard → Logs), never to visitors.
-  if (settings(c.env).debug) console.error(JSON.stringify({ method: c.req.method, path: c.req.path, status, error: error instanceof Error ? error.stack || error.message : String(error) }));
+  if (settings(c.env).debug) console.error(JSON.stringify({ method: c.req.method, path: c.req.path.startsWith('/api/share/') ? '/api/share/[redacted]' : c.req.path, status, error: error instanceof Error ? error.stack || error.message : String(error) }));
   // Never echo upstream bodies or URLs, which can contain Google credentials and upload sessions.
   const extra = error instanceof HTTPException && (error.cause as { passwordRequired?: boolean } | undefined)?.passwordRequired ? { passwordRequired: true } : {};
   return c.json({ error: error instanceof HTTPException ? error.message : 'The service could not complete this request. Try again.', ...extra }, status);
