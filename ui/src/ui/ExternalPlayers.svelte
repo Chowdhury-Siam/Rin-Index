@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {t} from '../lib/i18n.svelte';
   import Icon from './Icon.svelte';
   import { toast } from '../lib/stores.svelte';
   /** Google Drive Index's "open in another app" menu for video and audio. */
@@ -17,10 +18,10 @@
   async function copy() { try { await navigator.clipboard.writeText(url); toast('Stream link copied. Paste it into any player’s “Open network stream”.'); } catch { toast('Copy failed. Select the link and copy it.', 'info'); } }
 </script>
 <details class="external-players">
-  <summary class="btn btn-quiet"><Icon name="play" size={16} />Open in another app<Icon name="chevron-down" size={14} /></summary>
+  <summary class="btn btn-quiet"><Icon name="play" size={16} />{t("Open in another app")}<Icon name="chevron-down" size={14} /></summary>
   <div class="external-list">
     {#each players as player (player.label)}<a href={player.href}><strong>{player.label}</strong><span class="small muted">{player.note}</span></a>{/each}
-    <button type="button" class="btn-quiet" onclick={copy}><Icon name="copy" size={16} />Copy stream link</button>
+    <button type="button" class="btn-quiet" onclick={copy}><Icon name="copy" size={16} />{t("Copy stream link")}</button>
   </div>
-  <p class="small muted">Your browser asks before opening an app. If nothing happens, copy the stream link into the player.</p>
+  <p class="small muted">{t("Your browser asks before opening an app. If nothing happens, copy the stream link into the player.")}</p>
 </details>
