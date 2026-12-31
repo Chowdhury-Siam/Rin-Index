@@ -4,8 +4,9 @@
   import { rawUrl, itemUrl, downloadUrl, canDownload } from '../lib/api';
   import { navigate, appState } from '../lib/stores.svelte';
   import type { DriveFile } from '../../../shared/types';
+  import { nextVideo as followingVideo, type FolderOrder } from '../lib/folder-playback';
   /** Video uses the Amaterasu stream player; audio keeps Google Drive Index's folder playlist. */
-  let { file, siblings = [], autoplay = false, onerror }: { file: DriveFile; siblings?: DriveFile[]; autoplay?: boolean; onerror: (message: string) => void } = $props();
+  let { file, siblings = [], order, autoplay = false, onerror }: { file: DriveFile; siblings?: DriveFile[]; order: FolderOrder; autoplay?: boolean; onerror: (message: string) => void } = $props();
   const video = $derived(file.mimeType.startsWith('video/'));
   let element = $state<HTMLMediaElement | null>(null);
   const stem = (name: string) => name.replace(/\.[^.]+$/, '').toLowerCase();
@@ -30,9 +31,8 @@
   const playlist = $derived(video ? [] : siblings.filter(f => f.mimeType.startsWith('audio/')));
   const position = $derived(playlist.findIndex(f => f.id === file.id));
   // Videos play on through the folder too, when autoplay next is on.
-  const videos = $derived(video ? siblings.filter(f => f.mimeType.startsWith('video/')) : []);
-  const nextVideo = $derived(videos[videos.findIndex(f => f.id === file.id) + 1] ?? null);
-  function play(next: DriveFile | undefined | null) { if (!next) return; const url = new URL(itemUrl(next), location.origin); url.searchParams.set('autoplay', '1'); navigate(url.pathname + url.search); }
+  const nextVideo = $derived(video ? followingVideo(siblings, file.id) : null);
+  function play(next: DriveFile | undefined | null) { if (!next) return; const url = new URL(itemUrl(next), location.origin); url.searchParams.set('autoplay', '1'); if (video) { url.searchParams.set('sort', order.sort); url.searchParams.set('dir', order.dir); if (next.path) url.searchParams.set('id', next.id); } navigate(url.pathname + url.search); }
   /** Audio keys: Space/K play, M mute, ←/→ seek 10 s, ↑/↓ volume. */
   function keys(event: KeyboardEvent) {
     const media = element; if (!media || event.ctrlKey || event.metaKey || event.altKey) return;
