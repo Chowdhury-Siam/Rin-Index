@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+  import {t} from "../lib/i18n.svelte";
   import { onDestroy, tick } from "svelte";
   import Icon from "./Icon.svelte";
   import { floating, uid } from "../lib/floating";
@@ -160,7 +161,7 @@
   aria-haspopup="listbox"
   aria-expanded={open}
   aria-controls={open ? listId : undefined}
-  aria-label={label ? `${label}: ${current?.label ?? placeholder}` : undefined}
+  aria-label={label ? `${label}: ${t(current?.label ?? placeholder)}` : undefined}
   aria-describedby={describedby}
   {disabled}
   onclick={() => (open ? close() : openMenu())}
@@ -172,7 +173,7 @@
   {:else if current?.color}
     <span class="select-dot" aria-hidden="true"></span>
   {/if}
-  <span class="select-text">{current ? current.label : placeholder}</span>
+  <span class="select-text">{t(current ? current.label : placeholder)}</span>
   <Icon name="chevron-down" size={15} class="select-chevron" />
 </button>
 
@@ -223,13 +224,13 @@
             <span class="opt-dot" aria-hidden="true"></span>
           {/if}
           <span class="opt-text">
-            <span class="opt-label">{opt.label}</span>
+            <span class="opt-label">{t(opt.label)}</span>
             {#if opt.description}
-              <span class="opt-desc">{opt.description}</span>
+              <span class="opt-desc">{t(opt.description)}</span>
             {/if}
           </span>
           {#if opt.hint}
-            <span class="opt-hint">{opt.hint}</span>
+            <span class="opt-hint">{t(opt.hint)}</span>
           {/if}
           <span class="opt-check" aria-hidden="true">
             {#if opt.value === value}<Icon name="check" size={15} />{/if}
