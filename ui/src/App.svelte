@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {t,locale,setLanguage} from './lib/i18n.svelte';
   import { displayPath } from './lib/format';
   import { onMount } from 'svelte';
   import Shell from './ui/Shell.svelte';
@@ -8,6 +9,10 @@
   import PreviewPage from './pages/PreviewPage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
   import UsersPage from './pages/UsersPage.svelte';
+  import PublicSharePage from './pages/PublicSharePage.svelte';
+  import SharesPage from './pages/SharesPage.svelte';
+  import WorkspacePage from './pages/WorkspacePage.svelte';
+  import ShelfPage from './pages/ShelfPage.svelte';
   import DrivesPage from './pages/DrivesPage.svelte';
   import EmptyState from './ui/EmptyState.svelte';
   import SiteFooter from './ui/SiteFooter.svelte';
@@ -35,7 +40,10 @@
     else if (route === '/' && params.has('path')) redirect(browseUrl(params.get('path')!, Number(params.get('drive')) || 0));
     else if (route === '/search') redirect(searchUrl(params.get('q') || '', Number(params.get('drive')) || 0));
     else if (route.startsWith('/preview/')) redirect('/open/' + route.slice(9) + '?a=view');
-    else if (route === '/' && appState.config && !appState.config.multiDrive) redirect('/0:/');
+    else if (route === '/' && appState.config) {
+      const home=appState.config.sitePreferences?.homepage;
+      if(home==='favorites'||home==='history')redirect('/'+home);else if(!appState.config.multiDrive)redirect('/0:/');
+    }
   });
   // `/open/<id>` finds the item in whichever drive holds it, then shows its address.
   $effect(() => {
@@ -68,17 +76,23 @@
   const driveExists = $derived(!location_ || !appState.config || location_.drive < (appState.config.drives?.length || 1));
 </script>
 <svelte:window onclick={click} onkeydown={keydown} onbeforeunload={leaving} />
-{#if appState.config?.signInRequired}<main id="main" class="gate-page"><LoginPage gate /><SiteFooter /></main>{:else}
+{#if /^\/share\/[A-Za-z0-9_-]{43}$/.test(route)}{#key route}<PublicSharePage token={route.slice(7)} />{/key}
+{:else if appState.config?.signInRequired}<main id="main" class="gate-page"><div><div style="display:flex;justify-content:flex-end"><select aria-label={t("Language")} value={locale.language} onchange={e=>setLanguage(e.currentTarget.value as "en"|"bn")}><option value="en">EN</option><option value="bn">বাংলা</option></select></div><LoginPage gate /></div><SiteFooter /></main>{:else}
 <Shell>
-  {#if appState.configError}<div class="feedback config-feedback" data-tone="danger" role="alert"><span>{appState.configError}</span><button class="btn-quiet" type="button" onclick={() => { void load(); }}>Reconnect</button></div>{/if}
-  {#if location_ && !driveExists}<EmptyState title="Drive not found" description="This index has no drive at that address."><a class="btn btn-primary" href="/0:/">Open the first drive</a></EmptyState>
+  {#if appState.config?.sitePreferences?.announcement}<p class="feedback">{appState.config.sitePreferences.announcement}</p>{/if}
+  {#if appState.config?.memberPolicy?.restrictRead&&appState.config.memberPolicy.folderIds.length}<div class="cluster"><span class="small muted">{t("Assigned folders")}</span>{#each appState.config.memberPolicy.folderIds as id}<a class="btn btn-quiet" href={'/open/'+id}>{id}</a>{/each}</div>{/if}
+  {#if appState.configError}<div class="feedback config-feedback" data-tone="danger" role="alert"><span>{appState.configError}</span><button class="btn-quiet" type="button" onclick={() => { void load(); }}>{t("Reconnect")}</button></div>{/if}
+  {#if location_ && !driveExists}<EmptyState title={t("Drive not found")} description={t("This index has no drive at that address.")}><a class="btn btn-primary" href="/0:/">{t("Open the first drive")}</a></EmptyState>
   {:else if location_?.command === 'search'}{#key location_.drive}<SearchPage />{/key}
   {:else if location_ && !location_.command}{#if location_.path.endsWith('/')}<BrowserPage path={location_.path} />{:else}{#key location_.drive}<PreviewPage path={location_.path} />{/key}{/if}
-  {:else if location_}<EmptyState title="Page not found" description="This address doesn’t point to a page in your index."><a class="btn btn-primary" href="/0:/">Browse files</a></EmptyState>
-  {:else if route === '/'}{#if appState.config?.multiDrive}<DrivesPage />{:else}<div class="loading-state" role="status"><span class="spinner"></span>Opening your files…</div>{/if}
+  {:else if location_}<EmptyState title={t("Page not found")} description={t("This address doesn’t point to a page in your index.")}><a class="btn btn-primary" href="/0:/">{t("Browse files")}</a></EmptyState>
+  {:else if route === '/'}{#if appState.config?.multiDrive}<DrivesPage />{:else}<div class="loading-state" role="status"><span class="spinner"></span>{t("Opening your files…")}</div>{/if}
   {:else if route === '/uploads'}<UploadPage />
   {:else if route === '/login'}<LoginPage />
+  {:else if route === '/shares'}<SharesPage />
   {:else if route === '/users'}<UsersPage />
-  {:else if route.startsWith('/open/') || route.startsWith('/preview/') || route === '/fallback' || route === '/search'}<EmptyState title={openError ? 'Could not open this item' : 'Opening item…'} description={openError || 'Finding where it is in this index.'} />
-  {:else}<EmptyState title="Page not found" description="This address doesn’t point to a page in your index."><a class="btn btn-primary" href="/">Browse files</a></EmptyState>{/if}
+  {:else if ['/dashboard','/trash','/settings'].includes(route)}<WorkspacePage section={route.slice(1)}/>
+  {:else if ['/favorites','/history'].includes(route)}<ShelfPage section={route.slice(1)}/>
+  {:else if route.startsWith('/open/') || route.startsWith('/preview/') || route === '/fallback' || route === '/search'}<EmptyState title={openError ? t("Could not open this item") : t("Opening item…")} description={openError || t("Finding where it is in this index.")} />
+  {:else}<EmptyState title={t("Page not found")} description={t("This address doesn’t point to a page in your index.")}><a class="btn btn-primary" href="/">{t("Browse files")}</a></EmptyState>{/if}
 </Shell>{/if}
