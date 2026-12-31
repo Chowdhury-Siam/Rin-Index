@@ -19,6 +19,7 @@ import { brand } from '../brand';
 import { downloadLink, verifyDownload } from '../services/links';
 import { MEMBER_COOKIE, revokeMember } from '../services/managed-users';
 import { getCookie } from 'hono/cookie';
+import { scope } from '../services/workspace';
 import { COOKIE, VIEWER_COOKIE } from '../middleware/auth';
 import { requireFolderAccess, unlockFolder } from '../services/folder-passwords';
 import { streamFile } from './media';
@@ -77,6 +78,7 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
     if (result === 'expired') return page('Link expired', 'This download link has expired. Open the file again to get a fresh link.', 401);
     if (result !== 'ok') return page('Invalid link', 'This download link is not valid.', 401);
     const located = await c.get('drive').locate(id);
+    scope(c,c.get('drive').forDrive(located.drive),located.ancestors);
     return streamFile(c, c.get('drive').forDrive(located.drive), located.file, { download: url.searchParams.get('inline') !== 'true', fmt: url.searchParams.get('fmt') || undefined });
   }
   if (get && (path === '/findpath' || (path === '/' && url.searchParams.has('driveid')))) return findPath(c, 0, url.searchParams.get('id') || url.searchParams.get('driveid') || undefined, url.searchParams.get('view') === 'true');
