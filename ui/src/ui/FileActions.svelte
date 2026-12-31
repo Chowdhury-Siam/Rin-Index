@@ -3,7 +3,7 @@
   import type { DriveFile } from '../../../shared/types';
   import { FOLDER_MIME } from '../../../shared/types';
   import Icon from './Icon.svelte';
-  import { itemUrl, downloadUrl, canDownload } from '../lib/api';
+  import { itemUrl, downloadUrl, canDownload, canWrite } from '../lib/api';
   import { toast, appState } from '../lib/stores.svelte';
   import { floating } from '../lib/floating';
   import { pop, shrink } from '../lib/motion';
@@ -36,9 +36,9 @@
     <button role="menuitem" tabindex="-1" type="button" onclick={copy}><Icon name="copy" size={18} />Copy share link</button>
     {#if manageable && onmanage}
       <div class="menu-divider"></div>
-      {#if file.capabilities?.canRename !== false}<button role="menuitem" tabindex="-1" type="button" onclick={() => manage('rename')}><Icon name="pencil" size={18} />Rename</button>{/if}
-      <button role="menuitem" tabindex="-1" type="button" onclick={() => manage('move')}><Icon name="move" size={18} />Move</button>
-      <button role="menuitem" tabindex="-1" type="button" class="danger-text" onclick={() => manage('trash')}><Icon name="trash" size={18} />Move to trash</button>
+      {#if canWrite(appState.config, 'rename') && file.capabilities?.canRename !== false}<button role="menuitem" tabindex="-1" type="button" onclick={() => manage('rename')}><Icon name="pencil" size={18} />Rename</button>{/if}
+      {#if canWrite(appState.config, 'move')}<button role="menuitem" tabindex="-1" type="button" onclick={() => manage('move')}><Icon name="move" size={18} />Move</button>{/if}
+      {#if canWrite(appState.config, 'trash')}<button role="menuitem" tabindex="-1" type="button" class="danger-text" onclick={() => manage('trash')}><Icon name="trash" size={18} />Move to trash</button>{/if}
     {/if}
     {#if error}<label class="field menu-error"><span>{error}</span><input readonly value={location.origin + href} onclick={(event) => event.currentTarget.select()} /></label>{/if}
   </div>
