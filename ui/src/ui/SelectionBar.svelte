@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {t} from '../lib/i18n.svelte';
   import type { Snippet } from 'svelte';
   import type { DriveFile } from '../../../shared/types';
   import { FOLDER_MIME } from '../../../shared/types';
@@ -34,15 +35,15 @@
     } finally { downloading = false; }
   }
 </script>
-<div bind:this={toolbar} class="selection-bar" role="region" aria-label="Selected file actions">
-  {#if onselectall}<Checkbox class="selection-master" label="Select all" checked={allSelected} indeterminate={!allSelected} onchange={(checked) => checked ? onselectall?.(true) : clearSelection()} />{/if}
-  <strong class="selection-count numeric" role="status">{files.length} selected</strong>
+<div bind:this={toolbar} class="selection-bar" role="region" aria-label={t("Selected file actions")}>
+  {#if onselectall}<Checkbox class="selection-master" label={t("Select all")} checked={allSelected} indeterminate={!allSelected} onchange={(checked) => checked ? onselectall?.(true) : clearSelection()} />{/if}
+  <strong class="selection-count numeric" role="status">{files.length} {t("selected")}</strong>
   <div class="selection-actions">
-    <button class="btn-primary selected-download" type="button" disabled={downloading || !downloadable.length} aria-label={'Download selected files (' + downloadable.length + ')'} onclick={downloadFiles}><Icon name="download" size={16} /><span>{downloading ? 'Starting…' : 'Download'}</span></button>
-    <CopyButton value={shareLinks} label="Copy links" />
-    <button class="btn-quiet save-selected-links" type="button" aria-label="Save selected links" onclick={downloadLinks}><Icon name="link" size={16} /><span class="action-label">Save links</span></button>
+    <button class="btn-primary selected-download" type="button" disabled={downloading || !downloadable.length} aria-label={t("Download selected files (") + downloadable.length + ')'} onclick={downloadFiles}><Icon name="download" size={16} /><span>{downloading ? t("Starting…") : t("Download")}</span></button>
+    <CopyButton value={shareLinks} label={t("Copy links")} />
+    <button class="btn-quiet save-selected-links" type="button" aria-label={t("Save selected links")} onclick={downloadLinks}><Icon name="link" size={16} /><span class="action-label">{t("Save links")}</span></button>
   </div>
   {#if managed && children}<div class="selection-manage">{@render children()}</div>{/if}
-  <button class="btn-icon selection-clear" type="button" aria-label="Clear selection" onclick={clearSelection}><Icon name="x" size={16} /></button>
-  {#if started}<p class="selection-hint" role="status">Files download separately. Allow multiple downloads if your browser asks.{#if downloadable.length < files.length} Folders and restricted files are skipped.{/if}</p>{:else if !downloadable.length}<p class="selection-hint">Open a folder to select files for download.</p>{/if}
+  <button class="btn-icon selection-clear" type="button" aria-label={t("Clear selection")} onclick={clearSelection}><Icon name="x" size={16} /></button>
+  {#if started}<p class="selection-hint" role="status">{t("Files download separately. Allow multiple downloads if your browser asks.")}{#if downloadable.length < files.length} {t("Folders and restricted files are skipped.")}{/if}</p>{:else if !downloadable.length}<p class="selection-hint">{t("Open a folder to select files for download.")}</p>{/if}
 </div>
