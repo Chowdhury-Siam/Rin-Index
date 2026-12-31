@@ -5,6 +5,8 @@ import { HTTPException } from 'hono/http-exception';
 import { getCookie } from 'hono/cookie';
 import type { AppEnv, Env } from '../types';
 import { settings, emailAllowed } from '../settings';
+import { MEMBER_COOKIE, readMember } from '../services/managed-users';
+import type { UserPermission } from '../../shared/types';
 import { tokenKey } from '../services/oauth';
 export const COOKIE = 'amaterasu_admin';
 export const VIEWER_COOKIE = 'amaterasu_viewer';
@@ -84,13 +86,24 @@ export const session = createMiddleware<AppEnv>(async (c, next) => {
   } else {
     c.set('admin', await verifySession(c.env, getCookie(c, COOKIE)));
   }
-  c.set('viewer', await verifyViewer(c.env, getCookie(c, VIEWER_COOKIE)));
+  const member = c.get('admin') ? null : await readMember(c.env, getCookie(c, MEMBER_COOKIE));
+  c.set('member', member);
+  c.set('viewer', member?.username || await verifyViewer(c.env, getCookie(c, VIEWER_COOKIE)));
   await next();
 });
 export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
   if (!c.get('admin') && !settings(c.env).adminEnabled) throw new HTTPException(503, { message: 'Admin access is not configured.' });
   if (!c.get('admin')) throw new HTTPException(401, { message: 'Sign in as an administrator to continue.' });
   await next();
+});
+export const requirePermission = (permission: UserPermission) => createMiddleware<AppEnv>(async (c, next) => {
+  if (c.get('admin')) return next();
+  const member = c.get('member');
+  if (member) {
+    if (!member.permissions.includes(permission)) throw new HTTPException(403, { message: 'Your account does not have permission for this action.' });
+    return next();
+  }
+  return requireAdmin(c, next);
 });
 export const sameOrigin = createMiddleware<AppEnv>(async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
