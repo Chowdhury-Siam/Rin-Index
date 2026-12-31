@@ -1,3 +1,4 @@
+import {audit} from '../services/workspace';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv } from '../types';
@@ -57,6 +58,7 @@ export async function streamFile(c: Context<AppEnv>, client: DriveClient, file: 
   out.set('Content-Security-Policy', (out.get('Content-Type')?.startsWith('application/pdf') ? '' : 'sandbox; ') + SANDBOX);
   out.set('X-Content-Type-Options', 'nosniff');
   if (s.corsDownloads) out.set('Access-Control-Allow-Origin', '*');
+  if(options.download&&response.status===200&&c.req.method!=='HEAD')await audit(c,'download',file.name,Number(response.headers.get('Content-Length')||0));
   return new Response(response.body, { status: response.status, headers: out });
 }
 media.get('/raw/:fileId', async c => {
