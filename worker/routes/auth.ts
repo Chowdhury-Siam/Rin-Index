@@ -4,7 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { AppEnv } from '../types';
 import { COOKIE, VIEWER_COOKIE, safeEqual, signSession, signViewer, checkViewerPassword, sessionSeconds, throttle, base64url, unbase64url } from '../middleware/auth';
 import { readJson } from '../services/drive-client';
-import { MEMBER_COOKIE, loginMember, revokeMember } from '../services/managed-users';
+import { MEMBER_COOKIE, loginMember, revokeMember, changePassword } from '../services/managed-users';
 import { settings, emailAllowed } from '../settings';
 const auth = new Hono<AppEnv>();
 const STATE_COOKIE = 'amaterasu_google_state';
@@ -53,6 +53,12 @@ auth.post('/logout', async c => {
   return c.json({ admin: false, viewer: null });
 });
 
+auth.post('/password',async c=>{
+ const member=c.get('member');if(!member)throw new HTTPException(403,{message:'Only custom users may change passwords here.'});
+ await throttle(c);const body=await readJson<{current?:unknown;next?:unknown}>(c.req.raw);
+ if(typeof body.current!=='string'||typeof body.next!=='string')throw new HTTPException(400,{message:'Enter both passwords.'});
+ await changePassword(c.env,member.id,body.current,body.next);deleteCookie(c,MEMBER_COOKIE,clear);return c.json({ok:true});
+});
 // Google sign-in (OpenID Connect authorization code flow).
 const callbackUrl = (url: string) => new URL('/api/auth/google/callback', url).href;
 auth.get('/google', async c => {
