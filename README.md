@@ -246,7 +246,6 @@ npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put GOOGLE_REFRESH_TOKEN
 npx wrangler secret put ADMIN_PASSWORD        # optional: turns on admin sign-in
-npx wrangler secret put API_TOKEN             # optional: automation uploads/listing (see below)
 
 # Check everything, then deploy
 npm run check
@@ -272,6 +271,7 @@ In GitHub, open **Settings → Secrets and variables → Actions → Repository 
 | `CLOUDFLARE_API_TOKEN` | Required. Use Cloudflare's **Edit Cloudflare Workers** token template and select the account that will own the Worker. |
 | `CLOUDFLARE_ACCOUNT_ID` | Required. The Cloudflare account ID for that account. |
 | `CLOUDFLARE_WORKER_NAME` | Optional. Defaults to `rin-index`. Use your existing Worker name here to update it. |
+| `CLOUDFLARE_USERS_DB_ID` | Required for custom users and persistent workspace features. Use the existing D1 database ID; grant the deployment API token D1 Edit permission. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | All three are required for the Google OAuth method. |
 | `GOOGLE_SERVICE_ACCOUNT` | For the service account method, paste the full JSON key. The Worker uses the service account when both methods are configured. |
 
@@ -279,7 +279,7 @@ The settings below are optional. Each name is a separate repository secret. See 
 
 | Settings | Repository secret names |
 |---|---|
-| Drive and uploads | `DRIVE_ID`, `DRIVES`, `DRIVE_SCOPE`, `ROOT_LABEL`, `SEARCH_ALL_DRIVES`, `API_TOKEN` |
+| Drive and uploads | `DRIVE_ID`, `DRIVES`, `DRIVE_SCOPE`, `ROOT_LABEL`, `SEARCH_ALL_DRIVES` |
 | Admin and visitor access | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `INDEX_PUBLIC`, `INDEX_USERNAME`, `INDEX_PASSWORD`, `INDEX_USERS`, `PROTECT_FILE_LINK`, `SESSION_DAYS`, `GOOGLE_LOGIN`, `GOOGLE_LOGIN_USERS`, `ADMIN_EMAILS`, `LOGIN_CLIENT_ID`, `LOGIN_CLIENT_SECRET` |
 | Appearance | `SITE_NAME`, `DEFAULT_THEME`, `THEME_ACCENT`, `SHOW_FILE_SIZE`, `SHOW_MODIFIED`, `SHOW_QUOTA`, `RENDER_README`, `RENDER_HEAD_MD`, `FOOTER_TEXT`, `FOOTER_LINK`, `CONTACT_LINK`, `SHOW_CREDIT`, `HIDE_FOOTER` |
 | Downloads and diagnostics | `DISABLE_VIDEO_DOWNLOAD`, `DISABLE_AUDIO_DOWNLOAD`, `DOWNLOAD_ORIGIN`, `DEBUG`, `LINK_EXPIRY_DAYS`, `LINK_IP_LOCK`, `DISABLE_ANONYMOUS_DOWNLOAD`, `CORS_DOWNLOADS`, `DIRECT_LINK_PROTECTION` |
@@ -306,78 +306,6 @@ For **Method A**:
 > - **Changing settings later:** generate again and paste over the old code. Anything you set under **Settings → Variables and Secrets** overrides the values inside the file, so you can rotate a password without regenerating.
 > - **Using Google sign-in for visitors:** add `https://<your-worker>/api/auth/google/callback` as a redirect URI on the OAuth client.
 > - **Using a download domain:** deploy the same `worker.js` to a second Worker and attach the domain under **Settings → Domains & Routes**.
-
----
-
-## Automation uploads
-
-Muse, Colab and other trusted scripts can use the existing resumable upload API without signing in through a browser. This is available with the GitHub Actions or Wrangler project deployment. The UI, existing cookies and upload protocol stay unchanged.
-
-### Enable the token
-
-1. Generate a high-entropy token (for example, `openssl rand -hex 32`). Save it privately.
-2. In GitHub **Settings → Secrets and variables → Actions → Repository secrets**, add `API_TOKEN` with that value and ensure `DRIVE_SCOPE` is `drive`. The Google account must actually have full Drive scope and write permission on the destination.
-3. Keep `CLOUDFLARE_WORKER_NAME` set to the existing Worker and push to `main` (or run **Verify and deploy**). The other Google/Cloudflare secrets remain unchanged.
-
-If using Wrangler directly, select your existing Worker (for the default config, `rin-index`; substitute your actual name). Deploy the updated project with your existing configuration and then install the optional token:
-
-```bash
-npm ci
-npm run check
-npm test
-npm run build
-# First ensure wrangler.jsonc uses your existing name, drive ID, scope and settings.
-# If all settings are existing Worker secrets (as with GitHub Actions), remove the
-# local default "vars" block to avoid replacing those settings on a manual deploy.
-WORKER_NAME=rin-index
-npx wrangler deploy --name "$WORKER_NAME" --keep-vars
-npx wrangler secret put API_TOKEN --name "$WORKER_NAME"
-```
-
-These credentials are different: `API_TOKEN` is for Rin Index automation, while `CLOUDFLARE_API_TOKEN` authorizes deployment. Never put either in the frontend, URLs, scripts committed to Git, or public Colab notebooks. To revoke automation, remove the repository secret and run `npx wrangler secret delete API_TOKEN --name "$WORKER_NAME"`. Rotating the API token immediately rejects the old token; the existing sealed upload sessions may still be resumed with the new token until they expire.
-
-### Existing API contract
-
-Send `Authorization: Bearer <API_TOKEN>` with each request. Only the upload namespace and GET `/api/files` grant request-local admin access. This includes listing password-protected folders, just as a signed-in admin can. It does not create cookies or grant rename, trash/delete-file, move, search, settings, raw media or other admin permissions. Region/IP restrictions and existing Drive scope checks remain in force. No CORS permissions are added; use a trusted server-side script without browser Origin headers.
-
-| Method and endpoint | Request | Response |
-|---|---|---|
-| POST `/api/uploads/session?drive=0` | JSON `{"name":"file.bin","size":1073741824,"path":"/","type":"application/octet-stream"}` | `{token,total,chunkSize,maxChunk}` |
-| PUT `/api/uploads/chunk?drive=0` | Raw bytes, exact Content-Length and Content-Range; include `X-Upload-Token` from the session | HTTP 308 with `{done:false,committed}` or HTTP 200/201 with `{done:true,committed,file}` |
-| GET `/api/uploads/status?drive=0` | Same Bearer and X-Upload-Token headers | Same progress/completion JSON; always check after interrupted writes |
-| DELETE `/api/uploads/session?drive=0` | Same Bearer and X-Upload-Token headers | `{cancelled:true}` (cancels the upload session, not a Drive file) |
-| GET `/api/files?path=/&drive=0` | Bearer header | Existing folder listing JSON, including `files` and pagination |
-
-The destination folder must exist. Use the same drive index throughout; path is an absolute index folder path (e.g. `/Projects/`). Existing filename collision rules still return 409; there is no overwrite option. Non-final chunks must be multiples of 256 KiB, and the existing maximum chunk is 95 MiB. A 64 MiB chunk is suitable for large files including 15 GB: only one chunk is sent per request, not the whole file. The current engine's existing file-size ceiling is unchanged. A session expires after seven days; the Worker returns 410 for expired/invalid sessions.
-
-When configured, an incorrect or malformed Bearer token on these routes returns 401. When unset, normal access rules remain exactly as before: public file listings are still public; private listings and uploads still require their original authentication (upload routes return the existing 503 if admin sign-in is not configured at all).
-
-### Upload a 1 GiB file with resumable 64 MiB chunks
-
-The included Python and curl scripts query Drive's committed offset before resuming, retry transient failures, and persist a private resume token locally. Re-run the same command after an interruption rather than starting a new session. They do not automatically restart an expired session, overwrite existing files, or follow HTTP redirects. Keep the same source bytes, destination, state file and drive index; use only one uploader per session.
-
-```bash
-# Bash / Linux / Colab. Substitute your own URL.
-export RIN_INDEX_URL=https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev
-read -rsp 'Rin Index API token: ' API_TOKEN; echo
-export API_TOKEN
-truncate -s 1G sample-1GiB.bin  # creates a 1 GiB test file
-python3 -m pip install requests
-python3 examples/upload.py "$RIN_INDEX_URL" sample-1GiB.bin --path /
-# Alternatively, on Linux with curl, jq and GNU coreutils:
-bash examples/upload-curl.sh "$RIN_INDEX_URL" sample-1GiB.bin /
-```
-
-Use Python OR curl for a given test file (use a new name for a second upload). An ordinary 1 GiB upload consists of sixteen 64 MiB chunk requests. The scripts save their state alongside the input, or use `--state /private/location/upload.json` (Python) or the fifth positional argument (curl, after drive number). On Colab, use a persistent private directory to resume across runtime restarts; obtain the token from Colab Secrets (e.g. `os.environ["API_TOKEN"] = userdata.get("API_TOKEN")` after `from google.colab import userdata`). Never share the resume-state file.
-
-Check the listing manually:
-
-```bash
-curl -sS --get "$RIN_INDEX_URL/api/files" \
-  -H "Authorization: Bearer $API_TOKEN" --data-urlencode 'path=/' --data 'drive=0'
-```
-
-See [Python example](examples/upload.py) and [curl example](examples/upload-curl.sh) for the complete status/retry loops. A 308 response is upload progress, not an HTTP redirect to follow. Only delete the local state once a final completion response arrives. If status returns 410, check the destination before intentionally starting again to avoid duplicates.
 
 ---
 
@@ -411,7 +339,6 @@ Every setting is a Worker Variable (or Secret). The generator fills them in for 
 |---|---|---|---|
 | `ADMIN_USERNAME` | text | `admin` | Admin username. |
 | `ADMIN_PASSWORD` 🔒 | text | n/a | Turns on admin password sign-in. |
-| `API_TOKEN` 🔒 | random secret | off | Optional Bearer authentication for the existing resumable upload routes and GET /api/files only. See [automation uploads](#automation-uploads). |
 | `INDEX_PUBLIC` | `true` \| `false` | public | `false` makes the index private. |
 | `INDEX_USERS` 🔒 | JSON | n/a | `[{"username":"ana","password":"…"}]` visitor accounts. Any account makes the index private. |
 | `INDEX_USERNAME` / `INDEX_PASSWORD` 🔒 | text | `viewer` / n/a | A single visitor account (older setups). Still supported. |
@@ -711,3 +638,33 @@ The existing administrator login remains the main administrator. In the sidebar,
 4. Run the GitHub Actions deployment. The deploy script creates the schema and binds the database as USERS_DB automatically. Keep the same database ID across deployments to preserve accounts.
 
 For local/manual deployment, add a D1 binding named USERS_DB to your Wrangler configuration and use npx wrangler d1 execute USERS_DB --remote --file migrations/0001_managed_users.sql before deploying. Without D1 the existing primary admin and viewer accounts still work; custom account management is unavailable.
+
+## Advanced workspace
+
+This update keeps the existing Rin Index layout, cookie login, signed downloads, sorted video autoplay, and 16–95 MiB resumable uploads. **Automation API / Bearer-token uploads are not included.**
+
+### Upgrade using GitHub Actions
+
+1. Keep the existing repository secrets, including `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_WORKER_NAME`, the Google credentials, `DRIVE_ID`, `SITE_NAME`, and the main admin credentials.
+2. If you already enabled custom users, keep your existing `CLOUDFLARE_USERS_DB_ID` repository secret. Do not create a new database or delete the old Worker. Otherwise, create a D1 database in the Cloudflare dashboard and save its database ID under that exact secret name.
+3. The Cloudflare API token must have D1 Edit permission as well as the existing Worker deployment permissions. Push the updated source to the deployment branch. The workflow reruns the idempotent schema in `migrations/0001_managed_users.sql` and preserves existing users.
+4. Sign in using the original main administrator credentials. Use **Users**, **Dashboard**, **Share links**, **Trash** and **Website settings** in the sidebar.
+5. Manual deployment: configure the existing D1 binding `USERS_DB`, then run `npx wrangler d1 execute USERS_DB --remote --file migrations/0001_managed_users.sql`, followed by `npm run deploy`.
+
+### Behavior and limits
+
+- Managed users can have individually granted actions, an expiry, folder and drive IDs for write scope, an optional read restriction, a per-file limit and a daily upload reservation limit. Daily limits use UTC days. Reservations include attempted uploads; this is **not** a measurement of retained Drive storage. Use a private index and disable anonymous direct links if you need to hide unassigned files from unsigned-in guests. Existing public index behavior is unchanged.
+- Video history, resume, favorites, recent items and transfer history are browser-local and separated by the signed-in account name. They do not sync across devices. The next-video countdown follows the folder sort order. ASS/SSA text is converted to WebVTT, without full styling effects. Playback and audio track support depend on the browser.
+- Folder copying preserves visible items only and is bounded to 12 items including the folder itself to fit the Worker subrequest budget. Copy larger folders in smaller groups. Bulk rename uses individual validated rename requests; duplicate detection compares loaded items' MD5 values. Trash covers items removed through this index, not every external Drive trash operation.
+- Admin replacement uploads use a resumable update of the existing file, preserving the file ID. Only unambiguous, non-Workspace files can be replaced. Parallel uploads are limited to four simultaneous files; each file still uses the existing sequential resumable chunks.
+- Protected shares support individual files, entire folders and upload-only folders, with optional passwords, expiry (1–30 days) and revocation. File/folder downloads respect anonymous-download settings. A download request limit counts authorized requests, not completed transfers; omit it for multipart downloads. A folder share grants access to its descendants, including otherwise locked subfolders, so choose the folder carefully. Upload-only shares grant no listing, download, overwrite, or administration access; they require a file-count limit and per-file size limit and use the existing resumable upload engine. Public links are bearer-like capabilities; keep confidential links private. QR codes are generated locally without sending links to a third party.
+- CBZ preview supports raster images in stored or deflated, unencrypted ZIP archives up to 128 MiB and 20 MiB per image. Folder covers are selected from an image preview as the main administrator.
+- Dashboard records application activity and D1 row counts, not Cloudflare billing metrics; transfer volumes are not exact completed-download byte accounting. Settings export/import covers site appearance only, not account password hashes or credentials. Activity is stored in D1, so monitor usage in the Cloudflare dashboard.
+- Managed-user retained-storage quotas count newly uploaded/copied files by that user, plus outstanding reservations. Existing files are not retroactively attributed. Trashed files still occupy storage; permanent deletion of individual tracked files releases storage. Use Users → Reconcile storage after external Drive changes or recursive deletion to refresh tracked sizes and release confirmed abandoned reservations.
+- English and Bengali UI are available using the language selector; the site default is configurable, with browser-local override. File names, custom text and some upstream/technical messages remain as originally supplied.
+- Website settings → Database backup exports and restores the complete persistent D1 workspace (including managed user password hashes, policies, shares, activity, trash, settings, covers, and storage records) in an AES-GCM encrypted file. Choose a long passphrase and keep it safe. Restore replaces workspace records atomically, revokes sessions and rotates share URLs; pause uploads beforehand. Google Drive files and deployment secrets are not included. Browser backup is bounded to 5 MB of plaintext, 10,000 rows and 1.5 MB per table; use Cloudflare's native D1 backup/export for larger databases.
+- No Automation API, media-library expansion or PWA expansion is included.
+
+### Validation
+
+Run `npm test`, `npm run check` and `npm run build`. Integration tests use a synthetic Drive and SQLite-backed D1 test adapter, not a live Cloudflare deployment.
