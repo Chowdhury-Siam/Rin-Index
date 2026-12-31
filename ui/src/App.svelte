@@ -7,17 +7,25 @@
   import UploadPage from './pages/UploadPage.svelte';
   import PreviewPage from './pages/PreviewPage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
+  import UsersPage from './pages/UsersPage.svelte';
   import DrivesPage from './pages/DrivesPage.svelte';
   import EmptyState from './ui/EmptyState.svelte';
   import SiteFooter from './ui/SiteFooter.svelte';
   import { appState, navigate, redirect, refreshConfig, refreshQuota, syncLocation } from './lib/stores.svelte';
   import { api, browseUrl, message, parseLocation, searchUrl } from './lib/api';
   import { FOLDER_MIME } from '../../shared/types';
-  import { uploadQueue } from './lib/uploads.svelte';
+  import { uploadQueue, resetUploadQueue } from './lib/uploads.svelte';
   const route = $derived(appState.url.pathname);
   // Google Drive Index addresses: /N:/Folder/ (browse), /N:/Folder/file?a=view (preview), /N:search?q= (search).
   const location_ = $derived(parseLocation(route));
   let openError = $state('');
+  let previousPrincipal: string | undefined;
+  $effect(() => {
+    const config = appState.config; if (!config) return;
+    const principal = config.admin ? 'admin' : config.viewer || '';
+    if (previousPrincipal !== undefined && principal !== previousPrincipal) resetUploadQueue();
+    previousPrincipal = principal;
+  });
 
   // Older Amaterasu addresses and Google Drive Index's ID links all land on the new addresses.
   $effect(() => {
@@ -70,6 +78,7 @@
   {:else if route === '/'}{#if appState.config?.multiDrive}<DrivesPage />{:else}<div class="loading-state" role="status"><span class="spinner"></span>Opening your files…</div>{/if}
   {:else if route === '/uploads'}<UploadPage />
   {:else if route === '/login'}<LoginPage />
+  {:else if route === '/users'}<UsersPage />
   {:else if route.startsWith('/open/') || route.startsWith('/preview/') || route === '/fallback' || route === '/search'}<EmptyState title={openError ? 'Could not open this item' : 'Opening item…'} description={openError || 'Finding where it is in this index.'} />
   {:else}<EmptyState title="Page not found" description="This address doesn’t point to a page in your index."><a class="btn btn-primary" href="/">Browse files</a></EmptyState>{/if}
 </Shell>{/if}
