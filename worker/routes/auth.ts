@@ -4,10 +4,12 @@ import { HTTPException } from 'hono/http-exception';
 import type { AppEnv } from '../types';
 import { COOKIE, VIEWER_COOKIE, safeEqual, signSession, signViewer, checkViewerPassword, sessionSeconds, throttle, base64url, unbase64url } from '../middleware/auth';
 import { readJson } from '../services/drive-client';
+import { MEMBER_COOKIE, loginMember, revokeMember } from '../services/managed-users';
 import { settings, emailAllowed } from '../settings';
 const auth = new Hono<AppEnv>();
 const STATE_COOKIE = 'amaterasu_google_state';
 const cookie = (maxAge: number) => ({ path: '/', httpOnly: true, secure: true, sameSite: 'Lax' as const, maxAge });
+const clear = { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' as const };
 const safeReturn = (value: string | undefined) => value && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') && value.length < 2000 ? value : '/';
 
 auth.get('/session', c => {
@@ -20,20 +22,34 @@ auth.post('/login', async c => {
   const body = await readJson<{ username?: unknown; password?: unknown }>(c.req.raw);
   const valid = await Promise.all([safeEqual(typeof body.username === 'string' ? body.username : '', c.env.ADMIN_USERNAME || 'admin'), safeEqual(typeof body.password === 'string' ? body.password : '', c.env.ADMIN_PASSWORD)]);
   if (!valid.every(Boolean)) throw new HTTPException(401, { message: 'The username or password is incorrect.' });
+  await revokeMember(c.env, getCookie(c, MEMBER_COOKIE));
+  if (c.env.USERS_DB) deleteCookie(c, MEMBER_COOKIE, clear);
   setCookie(c, COOKIE, await signSession(c.env), cookie(sessionSeconds(c.env)));
   return c.json({ admin: true });
 });
 auth.post('/viewer', async c => {
-  if (!settings(c.env).viewers.length) throw new HTTPException(503, { message: 'Password sign-in is not set up for this index.' });
+  if (!settings(c.env).viewers.length && !c.env.USERS_DB) throw new HTTPException(503, { message: 'Password sign-in is not set up for this index.' });
   await throttle(c);
   const body = await readJson<{ username?: unknown; password?: unknown }>(c.req.raw);
   const user = await checkViewerPassword(c.env, typeof body.username === 'string' ? body.username : '', typeof body.password === 'string' ? body.password : '');
-  if (!user) throw new HTTPException(401, { message: 'The username or password is incorrect.' });
+  const member = !user ? await loginMember(c.env, typeof body.username === 'string' ? body.username : '', typeof body.password === 'string' ? body.password : '', sessionSeconds(c.env)) : null;
+  if (!user && !member) throw new HTTPException(401, { message: 'The username or password is incorrect.' });
+  if (c.env.USERS_DB) {
+    await revokeMember(c.env, getCookie(c, MEMBER_COOKIE));
+    deleteCookie(c, COOKIE, clear);
+    if (member) {
+      deleteCookie(c, VIEWER_COOKIE, clear);
+      setCookie(c, MEMBER_COOKIE, member.token, cookie(sessionSeconds(c.env)));
+      return c.json({ viewer: member.user.username });
+    }
+    deleteCookie(c, MEMBER_COOKIE, clear);
+  }
   setCookie(c, VIEWER_COOKIE, await signViewer(c.env, user), cookie(sessionSeconds(c.env)));
   return c.json({ viewer: user });
 });
-auth.post('/logout', c => {
-  for (const name of [COOKIE, VIEWER_COOKIE]) deleteCookie(c, name, { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
+auth.post('/logout', async c => {
+  await revokeMember(c.env, getCookie(c, MEMBER_COOKIE));
+  for (const name of [COOKIE, VIEWER_COOKIE, ...(c.env.USERS_DB ? [MEMBER_COOKIE] : [])]) deleteCookie(c, name, { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
   return c.json({ admin: false, viewer: null });
 });
 
@@ -67,6 +83,11 @@ auth.get('/google/callback', async c => {
   const admin = emailAllowed(claims.email, s.adminEmails), viewer = admin || emailAllowed(claims.email, s.googleViewers);
   if (!viewer) return fail(`${claims.email} does not have access to this index.`);
   deleteCookie(c, STATE_COOKIE, { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
+  if (c.env.USERS_DB) {
+    await revokeMember(c.env, getCookie(c, MEMBER_COOKIE));
+    deleteCookie(c, MEMBER_COOKIE, clear);
+    if (!admin) deleteCookie(c, COOKIE, clear);
+  }
   setCookie(c, VIEWER_COOKIE, await signViewer(c.env, 'google:' + claims.email.toLowerCase()), cookie(sessionSeconds(c.env)));
   if (admin) setCookie(c, COOKIE, await signSession(c.env), cookie(sessionSeconds(c.env)));
   return c.redirect(to, 302);
