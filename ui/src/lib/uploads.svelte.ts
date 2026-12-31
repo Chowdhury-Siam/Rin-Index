@@ -1,5 +1,5 @@
 import { UploadEngine, type UploadJob } from './upload-engine';
-import { invalidateDirectory, refreshQuota, toast } from './stores.svelte';
+import { appState, invalidateDirectory, refreshQuota, toast } from './stores.svelte';
 import { currentDrive } from './api';
 import type { UploadSession } from '../../../shared/types';
 export const uploadQueue = $state({ jobs: [] as UploadJob[] });
@@ -8,7 +8,13 @@ export const uploads = new UploadEngine(() => uploadQueue.jobs, job => { remembe
 // Sessions outlive a reload: adding the same file to the same folder again continues where Drive left off.
 const KEY = 'amaterasu_uploads';
 const LIVE = ['queued', 'uploading', 'paused'];
-const fingerprint = (job: UploadJob) => [job.drive, job.path, job.file.name, job.file.size, job.file.lastModified].join('|');
+const principal = () => appState.config?.admin ? 'admin' : appState.config?.viewer ? 'user:' + appState.config.viewer : 'anonymous';
+const jobOwners = new Map<string,string>();
+export function resetUploadQueue() {
+  for (const job of uploadQueue.jobs) if (job.status === 'uploading' || job.status === 'queued') uploads.pause(job);
+  uploadQueue.jobs = [];
+}
+const fingerprint = (job: UploadJob) => [...((jobOwners.get(job.id) || principal()) === 'admin' ? [] : [jobOwners.get(job.id) || principal()]), job.drive, job.path, job.file.name, job.file.size, job.file.lastModified].join('|');
 function saved(): Record<string, UploadSession & { at: number }> { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } }
 function remember(job: UploadJob) {
   const all = saved(), key = fingerprint(job), keep = !!job.session && LIVE.includes(job.status);
@@ -21,6 +27,7 @@ function remember(job: UploadJob) {
 export function enqueue(files: { file: File; path: string; drive?: number }[]) {
   const all = saved(), jobs = uploads.enqueue(files.map(f => ({ drive: currentDrive(), ...f })));
   for (const job of jobs) {
+    jobOwners.set(job.id, principal());
     const found = all[fingerprint(job)];
     // A session already running in this tab is never shared by a second copy of the file.
     if (found && !uploadQueue.jobs.some(j => j.session?.token === found.token && LIVE.includes(j.status))) job.session = { token: found.token, chunkSize: found.chunkSize, maxChunk: found.maxChunk, total: found.total };
