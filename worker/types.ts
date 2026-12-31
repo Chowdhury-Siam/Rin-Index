@@ -1,3 +1,4 @@
+import type { ManagedUser } from '../shared/types';
 import type { DriveClient } from './services/drive-client';
 export type { DriveFile, DriveListResponse, DriveAboutResponse } from '../shared/types';
 export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | 'SITE_NAME' | 'ROOT_LABEL' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'GOOGLE_REFRESH_TOKEN' | 'ADMIN_USERNAME' | 'ADMIN_PASSWORD' | 'INDEX_PUBLIC' | 'INDEX_USERNAME' | 'INDEX_PASSWORD' | 'PROTECT_FILE_LINK' | 'LOGIN_LIMITER'> {
@@ -12,6 +13,7 @@ export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | '
   GOOGLE_REFRESH_TOKEN: string;
   /** Optional automation bearer secret; never exposed to the web UI. */
   API_TOKEN?: string;
+  USERS_DB?: D1Database;
   ADMIN_USERNAME?: string;
   ADMIN_PASSWORD?: string;
   INDEX_PUBLIC?: string;
@@ -58,4 +60,4 @@ export interface Env extends Omit<Cloudflare.Env, 'DRIVE_ID' | 'DRIVE_SCOPE' | '
   BLOCKED_ASNS?: string;
   RENDER_HEAD_MD?: string;
 }
-export type AppEnv = { Bindings: Env; Variables: { drive: DriveClient; admin: boolean; viewer: string; driveIndex: number } };
+export type AppEnv = { Bindings: Env; Variables: { drive: DriveClient; admin: boolean; viewer: string; member: ManagedUser | null; driveIndex: number } };
