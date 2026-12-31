@@ -10,6 +10,7 @@ import drive from './routes/drive';
 import media from './routes/media';
 import uploads from './routes/uploads';
 import manage from './routes/manage';
+import users from './routes/users';
 import { gdi } from './routes/gdi';
 import { settings } from './settings';
 import { brand } from './brand';
@@ -37,6 +38,7 @@ app.route('/api', media);
 app.route('/', media);
 app.route('/api/uploads', uploads);
 app.route('/api/manage', manage);
+app.route('/api/admin/users', users);
 app.notFound(async c => {
   if (c.req.path.startsWith('/api/') || /^\/(raw|thumb)\//.test(c.req.path)) return c.json({ error: 'Route not found.' }, 404);
   return brand(c.env, await c.env.ASSETS.fetch(c.req.raw));
