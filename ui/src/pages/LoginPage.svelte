@@ -8,7 +8,7 @@
   const config = $derived(appState.config);
   // Visitors who must sign in see the viewer form first; administrators can switch to theirs.
   // svelte-ignore state_referenced_locally
-  let mode = $state<'viewer' | 'admin'>(gate ? 'viewer' : 'admin');
+  let mode = $state<'viewer' | 'admin'>(gate || appState.config?.viewer || appState.config?.managedUsersEnabled ? 'viewer' : 'admin');
   const returnTo = () => { const params = new URLSearchParams(location.search); params.delete('error'); const query = params.toString(); return location.pathname === '/login' ? '/' : location.pathname + (query ? '?' + query : ''); };
   const googleHref = $derived('/api/auth/google?to=' + encodeURIComponent(returnTo()));
   async function submit() {
@@ -37,7 +37,7 @@
     {#if error}<p class="feedback" data-tone="danger" role="alert">{error}</p>{/if}
     <p class="feedback"><Icon name="check" />Administrator access is active.</p>
     {#if config.readOnly}<p class="feedback" data-tone="warning">This connection has read-only access. Upload and management controls are disabled.</p>{/if}
-    <a class="btn btn-primary" href="/">Browse files</a><button class="btn-quiet" type="button" onclick={logout} disabled={busy}><Icon name="logout" />{busy ? 'Signing out…' : 'Sign out'}</button>
+    <a class="btn btn-primary" href="/">Browse files</a><a class="btn btn-quiet" href="/users">User management</a><button class="btn-quiet" type="button" onclick={logout} disabled={busy}><Icon name="logout" />{busy ? 'Signing out…' : 'Sign out'}</button>
   {:else if viewerName && mode === 'viewer'}
     <div class="page-head"><h1>You’re signed in</h1><p>Signed in as <strong>{viewerName}</strong>.</p></div>
     <a class="btn btn-primary" href="/">Browse files</a>
@@ -46,7 +46,7 @@
   {:else}
     <div class="page-head">
       <h1>{mode === 'admin' ? 'Admin sign in' : 'Sign in to ' + (config?.siteName || 'this index')}</h1>
-      <p>{mode === 'admin' ? 'Sign in to upload files and manage your Drive index.' : 'This index is private. Sign in to browse and download files.'}</p>
+      <p>{mode === 'admin' ? 'Sign in to upload files and manage your Drive index.' : config?.public ? 'Sign in with your assigned account.' : 'This index is private. Sign in to browse and download files.'}</p>
     </div>
     {#if error}<p class="feedback" data-tone="danger" role="alert">{error}</p>{/if}
     {#if googleButton}<a class="btn btn-primary google-signin" href={googleHref}><Icon name="shield" size={16} />Continue with Google</a>{/if}
@@ -63,7 +63,7 @@
     <div class="login-links small">
       {#if mode === 'viewer' && config?.footer.contact}<a href={config.footer.contact} target="_blank" rel="noopener noreferrer">Request access</a>{/if}
       {#if mode === 'viewer' && config?.adminEnabled}<button class="btn-link" type="button" onclick={() => { mode = 'admin'; error = ''; }}>Administrator sign in</button>{/if}
-      {#if mode === 'admin' && (gate || config?.signInRequired)}<button class="btn-link" type="button" onclick={() => { mode = 'viewer'; error = ''; }}>Back to visitor sign in</button>{/if}
+      {#if mode === 'admin' && (gate || config?.signInRequired || config?.managedUsersEnabled)}<button class="btn-link" type="button" onclick={() => { mode = 'viewer'; error = ''; }}>User sign in</button>{/if}
       {#if mode === 'admin' && !config?.signInRequired}<span class="muted">Browsing and downloads are available without signing in.</span>{/if}
     </div>
   {/if}
