@@ -1,10 +1,4 @@
 /* Styles for owner-configurable options: hidden columns, footer, README, sign-in. */
-.files-list.no-size .file-row, .files-list.no-size .file-columns { grid-template-columns: var(--select-width, 2.375rem) minmax(8rem, 1fr) 7.3rem var(--actions-width); }
-.files-list.no-date .file-row, .files-list.no-date .file-columns { grid-template-columns: var(--select-width, 2.375rem) minmax(8rem, 1fr) 5.7rem var(--actions-width); }
-.files-list.no-size.no-date .file-row, .files-list.no-size.no-date .file-columns { grid-template-columns: var(--select-width, 2.375rem) minmax(8rem, 1fr) var(--actions-width); }
-@media (max-width: 80rem) {
-  .files-list.no-size .file-row { grid-template-columns: var(--select-width) minmax(8rem, 1fr) var(--actions-width); }
-}
 .site-footer { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-5); margin-top: var(--space-10); padding-top: var(--space-5); border-top: var(--border-width) solid var(--line); }
 .site-footer a { color: inherit; }
 .site-footer a:hover { color: var(--text); }
