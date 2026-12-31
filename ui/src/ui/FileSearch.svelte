@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {t} from '../lib/i18n.svelte';
   import { tick } from 'svelte';
   import Icon, { fileIcon } from './Icon.svelte';
   import { api, message, itemUrl, searchUrl } from '../lib/api';
@@ -73,24 +74,24 @@
 </script>
 
 <form bind:this={form} class="search-trigger topbar-search" role="search" onsubmit={(event) => { event.preventDefault(); allResults(); }} onfocusout={blur}>
-  <button class="search-submit" type="submit" aria-label="Search files"><Icon name="search" size={16} /></button>
-  <input id="file-search" type="search" role="combobox" bind:value={query} placeholder="Search files…" aria-label="Search this drive" aria-keyshortcuts="Control+F Meta+F" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={visible} aria-controls={visible ? id : undefined} aria-activedescendant={visible && active >= 0 && results[active] ? `${id}-${results[active].id}` : undefined} autocomplete="off" oninput={() => open = true} onfocus={() => open = true} onkeydown={keys} />
+  <button class="search-submit" type="submit" aria-label={t("Search files")}><Icon name="search" size={16} /></button>
+  <input id="file-search" type="search" role="combobox" bind:value={query} placeholder={t("Search files…")} aria-label={t("Search this drive")} aria-keyshortcuts="Control+F Meta+F" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={visible} aria-controls={visible ? id : undefined} aria-activedescendant={visible && active >= 0 && results[active] ? `${id}-${results[active].id}` : undefined} autocomplete="off" oninput={() => open = true} onfocus={() => open = true} onkeydown={keys} />
   <span class="search-keys" aria-hidden="true"><kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>F</kbd></span>
 </form>
 
 {#if visible}
   <div bind:this={popup} class="search-suggestions" use:floating={{ anchor: form, align: 'end', matchWidth: true, onclose: () => open = false }} in:pop out:shrink>
-    <div class="suggestion-heading"><span class="truncate">In {path === '/' ? appState.config?.rootLabel || 'My Drive' : displayPath(path)}</span><span class="small" role="status">{busy ? 'Searching…' : `${results.length}${results.length === 6 ? '+' : ''} found`}</span></div>
-    <ul {id} role="listbox" aria-label="Matching files" aria-busy={busy}>
+    <div class="suggestion-heading"><span class="truncate">{t("In")} {path === '/' ? appState.config?.rootLabel || t("My Drive") : displayPath(path)}</span><span class="small" role="status">{busy ? t("Searching…") : `${results.length}${results.length === 6 ? '+' : ''}${t(" found")}`}</span></div>
+    <ul {id} role="listbox" aria-label={t("Matching files")} aria-busy={busy}>
       {#each results as file, index (file.id)}
         <li id="{id}-{file.id}" role="option" aria-selected={active === index} class:active={active === index} onpointermove={() => active = index} onpointerdown={(event) => event.preventDefault()} onclick={() => choose(file)} onkeydown={() => {}}>
-          <Icon name={fileIcon(file.mimeType, file.name)} size={18} /><span class="suggestion-name truncate">{file.name}</span><span class="suggestion-size numeric">{file.mimeType === FOLDER_MIME ? 'Folder' : bytes(file.size)}</span>
+          <Icon name={fileIcon(file.mimeType, file.name)} size={18} /><span class="suggestion-name truncate">{file.name}</span><span class="suggestion-size numeric">{file.mimeType === FOLDER_MIME ? t("Folder") : bytes(file.size)}</span>
         </li>
       {/each}
     </ul>
-    {#if !results.length && !busy && !error}<p class="suggestion-empty">No matching files in this drive. Try another name, or open all results to use filters.</p>{/if}
-    {#if error}<div class="suggestion-error" role="alert"><p>{error} Open all results to retry your search.</p></div>{/if}
-    <button class="suggestion-all" type="button" tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={allResults}><span>View all results</span><span class="cluster small">Enter<Icon name="chevron" size={14} /></span></button>
+    {#if !results.length && !busy && !error}<p class="suggestion-empty">{t("No matching files in this drive. Try another name, or open all results to use filters.")}</p>{/if}
+    {#if error}<div class="suggestion-error" role="alert"><p>{t(error)} {t("Open all results to retry your search.")}</p></div>{/if}
+    <button class="suggestion-all" type="button" tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={allResults}><span>{t("View all results")}</span><span class="cluster small">Enter<Icon name="chevron" size={14} /></span></button>
   </div>
 {/if}
 
