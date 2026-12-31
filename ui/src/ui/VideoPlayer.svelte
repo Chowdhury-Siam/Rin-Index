@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import { rawUrl } from '../lib/api';
   import { bytes } from '../lib/format';
@@ -49,8 +49,8 @@
   let paused = $state(true), idle = $state(false), ready = $state(false);
   let current = $state(0), duration = $state(0), buffered = $state(0);
   let volume = $state(1), muted = $state(false), rate = $state(1), loop = $state(false);
-  // Off unless the visitor turns it on: a finished video should not jump to another file uninvited.
-  let autoNext = $state(store.get('autonext') === 'true');
+  // Autoplay the next video by default, while respecting a saved opt-out.
+  let autoNext = $state(store.get('autonext') !== 'false'), ended = $state(false);
   let panel = $state<'settings' | 'audio' | 'subtitles' | null>(null);
   let failed = $state(''), stats = $state(''), showStats = $state(false);
   let resolution = $state('Unknown'), fullscreen = $state(false);
@@ -223,6 +223,7 @@
     // Short videos and the very start or end are not worth resuming.
     const saved = positions.read()[file.id];
     if (saved > 15 && saved < video.duration - 15) { video.currentTime = savedAt = saved; toast(`Resumed at ${time(saved)}`, 'play'); }
+    if (autoplay) void video.play().catch(() => {});
   }
 
   function onError() {
@@ -235,7 +236,15 @@
 
   function retry() { failed = ''; video?.load(); video?.play().catch(() => {}); }
 
-  function onEnded() { positions.save(file.id, null); if (autoNext && next && onnext) { toast(`Up next: ${next.name}`, 'skip-forward'); setTimeout(onnext, 800); } }
+  function onEnded() { positions.save(file.id, null); ended = true; }
+  function advance() { ended = false; onnext?.(); }
+  // The ordered sibling lookup may finish after a short video ends. Wait for it, and cancel on navigation or opt-out.
+  $effect(() => {
+    if (!ended || !autoNext || !next || !onnext) return;
+    const name = next.name; untrack(() => toast(`Up next: ${name}`, 'skip-forward'));
+    const timer = window.setTimeout(advance, 800);
+    return () => clearTimeout(timer);
+  });
 
   // Preferences carry over between videos, like the stream player.
   $effect(() => {
@@ -255,7 +264,7 @@
   });
 
   // A new file resets the player state.
-  $effect(() => { void file.id; failed = ''; buffered = 0; current = 0; savedAt = 0; panel = null; resolution = 'Unknown'; });
+  $effect(() => { void file.id; ended = false; failed = ''; buffered = 0; current = 0; savedAt = 0; panel = null; resolution = 'Unknown'; });
   // Sidecar subtitles arrive after the video, so the track list refreshes with them.
   $effect(() => { void tracks.length; tick().then(readTracks); });
 
@@ -341,7 +350,7 @@
   <!-- svelte-ignore a11y_media_has_caption -->
   <video bind:this={video} playsinline preload="metadata" {autoplay} src={rawUrl(file.id)} poster={'/api/thumb/' + encodeURIComponent(file.id)}
     style:filter={brightness === 1 ? undefined : `brightness(${brightness})`}
-    onplay={() => { paused = false; wake(); }} onpause={() => { paused = true; idle = false; }}
+    onplay={() => { ended = false; paused = false; wake(); }} onpause={() => { paused = true; idle = false; }}
     onvolumechange={() => { if (!video) return; volume = video.volume; muted = video.muted; store.set('volume', String(volume)); store.set('muted', String(muted)); }}
     onratechange={() => rate = video?.playbackRate ?? 1}
     onprogress={onBuffered} onloadedmetadata={onMetadata} onerror={onError} onended={onEnded}>
@@ -405,7 +414,7 @@
       <button class="am-btn am-seek" type="button" aria-label="Back 10 seconds" onclick={() => seekBy(-10)}><Icon name="rewind" size={16} /><span>10</span></button>
       <button class="am-btn am-play" type="button" aria-label={paused ? 'Play' : 'Pause'} onclick={togglePlay}><Icon name={paused ? 'play' : 'pause'} /></button>
       <button class="am-btn am-seek" type="button" aria-label="Forward 10 seconds" onclick={() => seekBy(10)}><Icon name="forward" size={16} /><span>10</span></button>
-      {#if next && onnext}<button class="am-btn am-desktop" type="button" aria-label={'Next: ' + next.name} title={'Next: ' + next.name} onclick={onnext}><Icon name="skip-forward" /></button>{/if}
+      {#if next && onnext}<button class="am-btn am-desktop" type="button" aria-label={'Next: ' + next.name} title={'Next: ' + next.name} onclick={advance}><Icon name="skip-forward" /></button>{/if}
       <div class="am-volume am-desktop">
         <button class="am-btn" type="button" aria-label={muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={volumeIcon} /></button>
         <input type="range" min="0" max="1" step="0.05" aria-label="Volume" value={muted ? 0 : volume} style:--fill="{(muted ? 0 : volume) * 100}%" oninput={(e) => setVolume(Number(e.currentTarget.value))} />
@@ -461,9 +470,9 @@
     -webkit-user-select: none;
     isolation: isolate;
   }
-  .am-player:fullscreen { max-height: none; aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; }
-  .am-player.is-theater { max-height: 86svh; }
-  .am-player video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+  .am-player:fullscreen { max-width: none; max-height: none; min-height: 0; aspect-ratio: auto; width: 100%; height: 100%; border-radius: 0; }
+  .am-player.is-theater:not(:fullscreen) { max-height: 86svh; }
+  .am-player video { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; object-position: center; background: #000; display: block; }
   .am-player.is-idle:not(.is-paused) { cursor: none; }
 
   .am-overlay { position: absolute; inset: 0; z-index: 2; cursor: pointer; }
