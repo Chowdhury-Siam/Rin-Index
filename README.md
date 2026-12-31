@@ -699,3 +699,15 @@ If you run a modified version as a public service, the AGPL asks you to offer yo
 <sub>Based on <a href="https://github.com/its-niloy/Amaterasu-Index">Amaterasu Index</a> · Not affiliated with Google or Cloudflare</sub>
 
 </div>
+
+
+### Custom user accounts (optional)
+
+The existing administrator login remains the main administrator. In the sidebar, open **User management** to create individual accounts, set passwords (minimum 12 characters), enable or disable accounts, and independently allow uploads, renaming, moving, trashing and creating folders. Custom users sign in through **User sign in**. They cannot manage other accounts or grant themselves permissions. Existing public/private viewing and download policy remains unchanged.
+
+1. Create a D1 database: npx wrangler d1 create rin-index-users (or create it in the Cloudflare dashboard).
+2. Copy the database ID into GitHub **Settings → Secrets and variables → Actions → Repository secrets** as CLOUDFLARE_USERS_DB_ID.
+3. Ensure the Cloudflare deployment token includes Account D1 Edit permission as well as the existing Worker deployment permissions.
+4. Run the GitHub Actions deployment. The deploy script creates the schema and binds the database as USERS_DB automatically. Keep the same database ID across deployments to preserve accounts.
+
+For local/manual deployment, add a D1 binding named USERS_DB to your Wrangler configuration and use npx wrangler d1 execute USERS_DB --remote --file migrations/0001_managed_users.sql before deploying. Without D1 the existing primary admin and viewer accounts still work; custom account management is unavailable.
