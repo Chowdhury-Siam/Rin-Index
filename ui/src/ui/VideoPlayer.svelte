@@ -1,7 +1,9 @@
 <script lang="ts">
+  import {t} from '../lib/i18n.svelte';
   import { onDestroy, tick, untrack } from 'svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import { rawUrl } from '../lib/api';
+  import { watch,shelf } from '../lib/shelf.svelte';
   import { bytes } from '../lib/format';
   import type { DriveFile } from '../../../shared/types';
 
@@ -34,6 +36,8 @@
     }
   };
   let savedAt = 0;
+  let countdown=$state(0),captionSize=$state(Number(store.get('captionSize')||100)),captionColor=$state(store.get('captionColor')||'#ffffff');
+  let holdTimer=0,holdRate=0,holding=false,spacePressed=false;
   const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
   const time = (seconds: number) => {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -189,7 +193,7 @@
   function chooseSubtitle(index: number) {
     if (!video) return;
     Array.from(video.textTracks).forEach((t, i) => { t.mode = i === index ? 'showing' : 'disabled'; });
-    readTracks();
+    readTracks();store.set('subtitle',index<0?'off':textTracks[index]?.label||'');
     toast(index < 0 ? 'Subtitles off' : `Subtitles: ${textTracks[index]?.label}`, 'captions', 1400);
   }
 
@@ -197,7 +201,7 @@
     if (!video) return;
     current = video.currentTime;
     duration = Number.isFinite(video.duration) ? video.duration : 0;
-    if (Math.abs(current - savedAt) >= 5) { savedAt = current; positions.save(file.id, current); }
+    if (Math.abs(current - savedAt) >= 5) { savedAt = current; positions.save(file.id, current);watch(file,current,duration); }
     if (showStats) {
       const quality = video.getVideoPlaybackQuality?.();
       let ahead = 0;
@@ -221,8 +225,9 @@
     readTracks();
     wake();
     // Short videos and the very start or end are not worth resuming.
-    const saved = positions.read()[file.id];
-    if (saved > 15 && saved < video.duration - 15) { video.currentTime = savedAt = saved; toast(`Resumed at ${time(saved)}`, 'play'); }
+    const record=shelf().watch.find(r=>r.file.id===file.id);
+    const saved=record&&!record.complete?record.seconds:0;
+    if (saved > 0 && saved < video.duration - 1) { video.currentTime = savedAt = saved; toast(`Resumed at ${time(saved)}`, 'play'); }
     if (autoplay) void video.play().catch(() => {});
   }
 
@@ -236,14 +241,13 @@
 
   function retry() { failed = ''; video?.load(); video?.play().catch(() => {}); }
 
-  function onEnded() { positions.save(file.id, null); ended = true; }
+  function onEnded(){positions.save(file.id,null);watch(file,duration,duration,true);ended=true;}
   function advance() { ended = false; onnext?.(); }
   // The ordered sibling lookup may finish after a short video ends. Wait for it, and cancel on navigation or opt-out.
   $effect(() => {
     if (!ended || !autoNext || !next || !onnext) return;
     const name = next.name; untrack(() => toast(`Up next: ${name}`, 'skip-forward'));
-    const timer = window.setTimeout(advance, 800);
-    return () => clearTimeout(timer);
+    countdown=5;const timer=window.setInterval(()=>{countdown--;if(countdown<=0){clearInterval(timer);advance();}},1000);return()=>{clearInterval(timer);countdown=0;};
   });
 
   // Preferences carry over between videos, like the stream player.
@@ -266,7 +270,7 @@
   // A new file resets the player state.
   $effect(() => { void file.id; ended = false; failed = ''; buffered = 0; current = 0; savedAt = 0; panel = null; resolution = 'Unknown'; });
   // Sidecar subtitles arrive after the video, so the track list refreshes with them.
-  $effect(() => { void tracks.length; tick().then(readTracks); });
+  $effect(()=>{void tracks.length;tick().then(()=>{readTracks();const pref=store.get('subtitle');if(pref==='off')chooseSubtitle(-1);else if(pref){const i=textTracks.findIndex(t=>t.label===pref);if(i>=0)chooseSubtitle(i);}});});
 
   function onKey(event: KeyboardEvent) {
     if (!video || help?.open) return;
@@ -277,7 +281,8 @@
     const key = event.key.toLowerCase();
     // Space on a focused button outside the player keeps its normal meaning.
     if (key === ' ' && target && target !== document.body && !shell?.contains(target) && target.closest('button, a, summary')) return;
-    if (key === ' ' || key === 'k') togglePlay();
+    if(key===' '){if(event.repeat||spacePressed){event.preventDefault();return;}spacePressed=true;holdTimer=window.setTimeout(()=>{holdTimer=0;if(video&&!video.paused){holdRate=video.playbackRate;video.playbackRate=2;holding=true;toast('2× speed','gauge');}},350);}
+    else if(key==='k')togglePlay();
     else if (key === 'arrowleft' || key === 'j') seekBy(-10);
     else if (key === 'arrowright' || key === 'l') seekBy(10);
     else if (key === 'arrowup') { setVolume(video.volume + 0.05); video.muted = false; }
@@ -339,7 +344,7 @@
   const shortcuts: [string, string][] = [['Play or pause', 'Space / K'], ['Back 10 seconds', '← / J'], ['Forward 10 seconds', '→ / L'], ['Volume up', '↑'], ['Volume down', '↓'], ['Mute', 'M'], ['Fullscreen', 'F'], ['Theater mode', 'T'], ['Subtitles on or off', 'C'], ['Shortcuts', '?'], ['Debug stats', 'Ctrl Shift D'], ['Touch: seek', 'Double-tap sides'], ['Touch: volume', 'Swipe right half'], ['Touch: brightness', 'Swipe left half']];
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onkeyup={(e)=>{if(e.key!==' '||!spacePressed)return;spacePressed=false;clearTimeout(holdTimer);holdTimer=0;if(holding&&video){video.playbackRate=holdRate;holding=false;}else togglePlay();}} onblur={()=>{clearTimeout(holdTimer);holdTimer=0;spacePressed=false;if(holding&&video)video.playbackRate=holdRate;holding=false;}}/>
 <svelte:document onfullscreenchange={() => fullscreen = !!document.fullscreenElement} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -348,9 +353,9 @@
   ontouchstart={touchStart} ontouchmove={touchMove} ontouchend={touchEnd}>
   <!-- Captions come from subtitle files beside the video, when there are any. -->
   <!-- svelte-ignore a11y_media_has_caption -->
-  <video bind:this={video} playsinline preload="metadata" {autoplay} src={rawUrl(file.id)} poster={'/api/thumb/' + encodeURIComponent(file.id)}
+  <video style:--caption-size={captionSize+'%'} style:--caption-color={captionColor} bind:this={video} playsinline preload="metadata" {autoplay} src={rawUrl(file.id)} poster={'/api/thumb/' + encodeURIComponent(file.id)}
     style:filter={brightness === 1 ? undefined : `brightness(${brightness})`}
-    onplay={() => { ended = false; paused = false; wake(); }} onpause={() => { paused = true; idle = false; }}
+    onplay={() => { ended = false; paused = false; wake(); }} onpause={() => { paused = true; idle = false; if(video&&!ended&&!video.ended)watch(file,video.currentTime,video.duration); }}
     onvolumechange={() => { if (!video) return; volume = video.volume; muted = video.muted; store.set('volume', String(volume)); store.set('muted', String(muted)); }}
     onratechange={() => rate = video?.playbackRate ?? 1}
     onprogress={onBuffered} onloadedmetadata={onMetadata} onerror={onError} onended={onEnded}>
@@ -359,11 +364,12 @@
 
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="am-overlay" aria-hidden="true" onclick={() => { if (!touch) { panel ? panel = null : togglePlay(); wake(); } }} ondblclick={() => { if (!touch) void toggleFullscreen(); }}></div>
-  {#if paused && ready && !failed}<button class="am-big-play" type="button" aria-label="Play" onclick={togglePlay}><Icon name="play" size={30} /></button>{/if}
+  {#if paused && ready && !failed}<button class="am-big-play" type="button" aria-label={t("Play")} onclick={togglePlay}><Icon name="play" size={30} /></button>{/if}
 
+  {#if ended&&countdown>0&&next}<div class="am-next-card"><strong>{t("Up next in")} {countdown}s</strong><span>{next.name}</span><div class="cluster"><button class="btn-primary" type="button" onclick={advance}>{t("Play now")}</button><button class="btn-quiet" type="button" onclick={()=>ended=false}>{t("Cancel")}</button></div></div>{/if}
   <div class="am-topbar">
     <span class="am-title truncate">{file.name}</span>
-    <button class="am-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={() => help?.showModal()}><Icon name="help" /></button>
+    <button class="am-btn" type="button" aria-label={t("Keyboard shortcuts")} title={t("Keyboard shortcuts (?)")} onclick={() => help?.showModal()}><Icon name="help" /></button>
   </div>
 
   <div class="am-toasts" aria-live="polite">
@@ -377,33 +383,34 @@
   {#if failed}
     <div class="am-error" role="alert">
       <Icon name="alert" size={22} />
-      <h2>Playback failed</h2>
-      <p>{failed}</p>
-      <div class="am-error-actions"><button type="button" onclick={retry}><Icon name="refresh" size={16} />Retry</button>{#if download}<a href={download} download><Icon name="download" size={16} />Download instead</a>{/if}</div>
+      <h2>{t("Playback failed")}</h2>
+      <p>{t(failed)}</p>
+      <div class="am-error-actions"><button type="button" onclick={retry}><Icon name="refresh" size={16} />{t("Retry")}</button>{#if download}<a href={download} download><Icon name="download" size={16} />{t("Download instead")}</a>{/if}</div>
     </div>
   {/if}
 
   {#if panel === 'settings'}
-    <div class="am-panel" role="dialog" aria-label="Player settings">
-      <h3>Playback speed</h3>
+<label class="small">{t("Caption size")} <input type="range" min="70" max="180" bind:value={captionSize} onchange={()=>store.set('captionSize',String(captionSize))}/></label><label class="small">{t("Caption color")} <input type="color" bind:value={captionColor} onchange={()=>store.set('captionColor',captionColor)}/></label>
+    <div class="am-panel" role="dialog" aria-label={t("Player settings")}>
+      <h3>{t("Playback speed")}</h3>
       <div class="am-speeds">{#each SPEEDS as speed (speed)}<button type="button" class="am-chip" class:is-active={rate === speed} aria-pressed={rate === speed} onclick={() => setRate(speed)}>{speed}×</button>{/each}</div>
-      <div class="am-row"><span>Resolution</span><strong class="numeric">{resolution}</strong></div>
-      <div class="am-row"><span>Type</span><strong>{file.mimeType}</strong></div>
-      <div class="am-row"><span>File size</span><strong class="numeric">{bytes(file.size)}</strong></div>
-      <div class="am-row"><span>Picture in picture</span><button class="am-toggle" type="button" onclick={togglePip}>Open</button></div>
-      <div class="am-row"><span>Loop</span><button class="am-toggle" type="button" aria-pressed={loop} onclick={toggleLoop}>{loop ? 'On' : 'Off'}</button></div>
-      {#if next}<div class="am-row"><span>Autoplay next</span><button class="am-toggle" type="button" aria-pressed={autoNext} onclick={toggleAutoNext}>{autoNext ? 'On' : 'Off'}</button></div>{/if}
+      <div class="am-row"><span>{t("Resolution")}</span><strong class="numeric">{resolution}</strong></div>
+      <div class="am-row"><span>{t("Type")}</span><strong>{file.mimeType}</strong></div>
+      <div class="am-row"><span>{t("File size")}</span><strong class="numeric">{bytes(file.size)}</strong></div>
+      <div class="am-row"><span>{t("Picture in picture")}</span><button class="am-toggle" type="button" onclick={togglePip}>{t("Open")}</button></div>
+      <div class="am-row"><span>{t("Loop")}</span><button class="am-toggle" type="button" aria-pressed={loop} onclick={toggleLoop}>{loop ? t("On") : t("Off")}</button></div>
+      {#if next}<div class="am-row"><span>{t("Autoplay next")}</span><button class="am-toggle" type="button" aria-pressed={autoNext} onclick={toggleAutoNext}>{autoNext ? t("On") : t("Off")}</button></div>{/if}
     </div>
   {:else if panel === 'audio'}
-    <div class="am-panel" role="dialog" aria-label="Audio tracks">
-      <h3>Audio tracks</h3>
+    <div class="am-panel" role="dialog" aria-label={t("Audio tracks")}>
+      <h3>{t("Audio tracks")}</h3>
       <div class="am-tracks">{#each audioTracks as track, i (i)}<button type="button" class="am-track" aria-pressed={track.enabled} onclick={() => chooseAudio(i)}><span class="am-radio"></span>{track.label}</button>{/each}</div>
     </div>
   {:else if panel === 'subtitles'}
-    <div class="am-panel" role="dialog" aria-label="Subtitles">
-      <h3>Subtitles</h3>
+    <div class="am-panel" role="dialog" aria-label={t("Subtitles")}>
+      <h3>{t("Subtitles")}</h3>
       <div class="am-tracks">
-        <button type="button" class="am-track" aria-pressed={!textTracks.some(t => t.showing)} onclick={() => chooseSubtitle(-1)}><span class="am-radio"></span>Off</button>
+        <button type="button" class="am-track" aria-pressed={!textTracks.some(t => t.showing)} onclick={() => chooseSubtitle(-1)}><span class="am-radio"></span>{t("Off")}</button>
         {#each textTracks as track, i (i)}<button type="button" class="am-track" aria-pressed={track.showing} onclick={() => chooseSubtitle(i)}><span class="am-radio"></span>{track.label}</button>{/each}
       </div>
     </div>
@@ -411,23 +418,23 @@
 
   <div class="am-controls">
     <div class="am-surface">
-      <button class="am-btn am-seek" type="button" aria-label="Back 10 seconds" onclick={() => seekBy(-10)}><Icon name="rewind" size={16} /><span>10</span></button>
-      <button class="am-btn am-play" type="button" aria-label={paused ? 'Play' : 'Pause'} onclick={togglePlay}><Icon name={paused ? 'play' : 'pause'} /></button>
-      <button class="am-btn am-seek" type="button" aria-label="Forward 10 seconds" onclick={() => seekBy(10)}><Icon name="forward" size={16} /><span>10</span></button>
-      {#if next && onnext}<button class="am-btn am-desktop" type="button" aria-label={'Next: ' + next.name} title={'Next: ' + next.name} onclick={advance}><Icon name="skip-forward" /></button>{/if}
+      <button class="am-btn am-seek" type="button" aria-label={t("Back 10 seconds")} onclick={() => seekBy(-10)}><Icon name="rewind" size={16} /><span>10</span></button>
+      <button class="am-btn am-play" type="button" aria-label={paused ? t("Play") : t("Pause")} onclick={togglePlay}><Icon name={paused ? 'play' : 'pause'} /></button>
+      <button class="am-btn am-seek" type="button" aria-label={t("Forward 10 seconds")} onclick={() => seekBy(10)}><Icon name="forward" size={16} /><span>10</span></button>
+      {#if next && onnext}<button class="am-btn am-desktop" type="button" aria-label={t("Next: ") + next.name} title={t("Next: ") + next.name} onclick={advance}><Icon name="skip-forward" /></button>{/if}
       <div class="am-volume am-desktop">
-        <button class="am-btn" type="button" aria-label={muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={volumeIcon} /></button>
-        <input type="range" min="0" max="1" step="0.05" aria-label="Volume" value={muted ? 0 : volume} style:--fill="{(muted ? 0 : volume) * 100}%" oninput={(e) => setVolume(Number(e.currentTarget.value))} />
+        <button class="am-btn" type="button" aria-label={muted ? t("Unmute") : t("Mute")} onclick={toggleMute}><Icon name={volumeIcon} /></button>
+        <input type="range" min="0" max="1" step="0.05" aria-label={t("Volume")} value={muted ? 0 : volume} style:--fill="{(muted ? 0 : volume) * 100}%" oninput={(e) => setVolume(Number(e.currentTarget.value))} />
       </div>
       <span class="am-time numeric">{time(current)} <span class="am-time-sep">/</span> {time(duration)}</span>
       <span class="am-spacer"></span>
-      {#if audioTracks.length}<button class="am-btn" type="button" aria-label="Audio tracks" aria-expanded={panel === 'audio'} onclick={() => togglePanel('audio')}><Icon name="languages" /></button>{/if}
-      {#if textTracks.length}<button class="am-btn" class:is-on={textTracks.some(t => t.showing)} type="button" aria-label="Subtitles" aria-expanded={panel === 'subtitles'} onclick={() => togglePanel('subtitles')}><Icon name="captions" /></button>{/if}
-      <button class="am-btn" type="button" aria-label="Settings" aria-expanded={panel === 'settings'} onclick={() => togglePanel('settings')}><Icon name="settings" /></button>
-      <button class="am-btn am-desktop" class:is-on={theater} type="button" aria-label="Theater mode" aria-pressed={theater} onclick={toggleTheater}><Icon name="theater" /></button>
-      <button class="am-btn" type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} onclick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'minimize' : 'maximize'} /></button>
+      {#if audioTracks.length}<button class="am-btn" type="button" aria-label={t("Audio tracks")} aria-expanded={panel === 'audio'} onclick={() => togglePanel('audio')}><Icon name="languages" /></button>{/if}
+      {#if textTracks.length}<button class="am-btn" class:is-on={textTracks.some(t => t.showing)} type="button" aria-label={t("Subtitles")} aria-expanded={panel === 'subtitles'} onclick={() => togglePanel('subtitles')}><Icon name="captions" /></button>{/if}
+      <button class="am-btn" type="button" aria-label={t("Settings")} aria-expanded={panel === 'settings'} onclick={() => togglePanel('settings')}><Icon name="settings" /></button>
+      <button class="am-btn am-desktop" class:is-on={theater} type="button" aria-label={t("Theater mode")} aria-pressed={theater} onclick={toggleTheater}><Icon name="theater" /></button>
+      <button class="am-btn" type="button" aria-label={fullscreen ? t("Exit fullscreen") : t("Fullscreen")} onclick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'minimize' : 'maximize'} /></button>
 
-      <div class="am-progress" bind:this={bar} class:is-dragging={dragging} role="slider" tabindex="0" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(current)} aria-valuetext={`${time(current)} of ${time(duration)}`}
+      <div class="am-progress" bind:this={bar} class:is-dragging={dragging} role="slider" tabindex="0" aria-label={t("Seek")} aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(current)} aria-valuetext={`${time(current)} of ${time(duration)}`}
         onpointerdown={(e) => { dragging = true; e.currentTarget.setPointerCapture(e.pointerId); scrubTo(e.clientX); }}
         onpointermove={(e) => hoverAt(e.clientX)} onpointerleave={() => { if (!dragging) hover = null; }}
         onpointerup={(e) => { dragging = false; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }}>
@@ -440,11 +447,13 @@
 </div>
 
 <dialog class="am-help" bind:this={help} aria-labelledby="am-help-title" onclick={(e) => { if (e.target === help) help?.close(); }}>
-  <div class="am-help-head"><h2 id="am-help-title">Keyboard shortcuts</h2><button class="btn-icon" type="button" aria-label="Close" onclick={() => help?.close()}><Icon name="x" /></button></div>
-  <div class="am-shortcuts">{#each shortcuts as [label, keys] (label)}<div class="am-shortcut"><span>{label}</span><kbd>{keys}</kbd></div>{/each}</div>
+  <div class="am-help-head"><h2 id="am-help-title">{t("Keyboard shortcuts")}</h2><button class="btn-icon" type="button" aria-label={t("Close")} onclick={() => help?.close()}><Icon name="x" /></button></div>
+  <div class="am-shortcuts">{#each shortcuts as [label, keys] (label)}<div class="am-shortcut"><span>{t(label)}</span><kbd>{keys}</kbd></div>{/each}</div>
 </dialog>
 
 <style>
+  video::cue{font-size:var(--caption-size,100%);color:var(--caption-color,#fff)}
+  .am-next-card{position:absolute;z-index:12;right:1rem;bottom:5rem;display:grid;gap:.6rem;background:#151515ef;color:white;padding:1rem;border-radius:12px;max-width:min(90%,24rem)}
   .am-player {
     color-scheme: dark;
     --p-text: oklch(0.97 0 0);
