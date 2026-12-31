@@ -1,4 +1,4 @@
-import type { DriveFile, DriveAboutResponse, Listing, PublicConfig, DriveListResponse, MutationResult, UploadSession, Breadcrumb } from '../../../shared/types';
+import type { UserPermission, ManagedUser, DriveFile, DriveAboutResponse, Listing, PublicConfig, DriveListResponse, MutationResult, UploadSession, Breadcrumb } from '../../../shared/types';
 const FOLDER = 'application/vnd.google-apps.folder';
 export class ApiError extends Error { constructor(message: string, readonly status: number, readonly passwordRequired = false) { super(message); } }
 export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -28,7 +28,11 @@ export function parseLocation(pathname: string) {
   return match ? { drive: Number(match[1]), command: '', path: match[2] || '/' } : null;
 }
 
+export function canWrite(config: PublicConfig | null, permission: UserPermission) { return !!config && !config.readOnly && (config.admin || !!config.permissions?.includes(permission)); }
 export const api = {
+  users: () => request<{ users: ManagedUser[] }>('/api/admin/users'),
+  saveUser: (body: {username: string; password?: string; permissions: UserPermission[]; enabled: boolean}, id?: string) => json<{user: ManagedUser}>('/api/admin/users' + (id ? '/' + encodeURIComponent(id) : ''), body, id ? 'PATCH' : 'POST'),
+  deleteUser: (id: string) => request<{ok: boolean}>('/api/admin/users/' + encodeURIComponent(id), {method: 'DELETE'}),
   config: () => request<PublicConfig>('/api/config', { cache: 'no-store' }),
   session: () => request<{ admin: boolean; adminEnabled: boolean; viewer: string | null }>('/api/auth/session', { cache: 'no-store' }),
   login: (username: string, password: string) => json<{ admin: boolean }>('/api/auth/login', { username, password }),
