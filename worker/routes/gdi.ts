@@ -17,6 +17,8 @@ import { readJson, validId } from '../services/drive-client';
 import { settings } from '../settings';
 import { brand } from '../brand';
 import { downloadLink, verifyDownload } from '../services/links';
+import { MEMBER_COOKIE, revokeMember } from '../services/managed-users';
+import { getCookie } from 'hono/cookie';
 import { COOKIE, VIEWER_COOKIE } from '../middleware/auth';
 import { requireFolderAccess, unlockFolder } from '../services/folder-passwords';
 import { streamFile } from './media';
@@ -79,7 +81,8 @@ export const gdi = createMiddleware<AppEnv>(async (c, next) => {
   }
   if (get && (path === '/findpath' || (path === '/' && url.searchParams.has('driveid')))) return findPath(c, 0, url.searchParams.get('id') || url.searchParams.get('driveid') || undefined, url.searchParams.get('view') === 'true');
   if (path === '/logout') {
-    for (const name of [COOKIE, VIEWER_COOKIE]) deleteCookie(c, name, { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
+    await revokeMember(c.env, getCookie(c, MEMBER_COOKIE));
+    for (const name of [COOKIE, VIEWER_COOKIE, ...(c.env.USERS_DB ? [MEMBER_COOKIE] : [])]) deleteCookie(c, name, { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
     return c.redirect(s.privateIndex ? '/login' : '/', 302);
   }
 
