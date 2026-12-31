@@ -6,14 +6,16 @@ import { quote, validId, FILE_FIELDS, VISIBLE, type DriveClient } from '../servi
 import { downloadLink } from '../services/links';
 import { settings } from '../settings';
 import { requireFolderAccess, unlockFolder, hideLocked } from '../services/folder-passwords';
+import { preferences } from '../services/workspace';
 import { readJson } from '../services/drive-client';
 import type { Context } from 'hono';
 const drive = new Hono<AppEnv>();
 export const VERSION = '0.1.0';
 drive.get('/config', async c => {
   const s = settings(c.env), signInRequired = s.privateIndex && !c.get('admin') && !c.get('viewer');
+  const sitePreferences=await preferences(c.env);
   return c.json({
-    siteName: c.env.SITE_NAME || 'Rin Index', rootLabel: c.env.ROOT_LABEL || (s.multiDrive ? 'All drives' : 'My Drive'), public: !s.privateIndex,
+    sitePreferences,memberPolicy:c.get('member')?.policy,siteName:sitePreferences.siteName || c.env.SITE_NAME || 'Rin Index', rootLabel: c.env.ROOT_LABEL || (s.multiDrive ? 'All drives' : 'My Drive'), public: !s.privateIndex,
     // Visitors who still need to sign in never trigger a Drive token request.
     readOnly: signInRequired ? true : (await c.get('drive').token()).readOnly,
     admin: c.get('admin'), adminEnabled: s.adminEnabled, adminPassword: !!c.env.ADMIN_PASSWORD, viewer: c.get('viewer') || null, version: VERSION,
@@ -54,7 +56,12 @@ drive.get('/files', async c => {
   // Same-named items get their ID in links, so each one opens exactly.
   const counts = new Map<string, number>(); for (const file of page.files) counts.set(file.name, (counts.get(file.name) || 0) + 1);
   for (const file of page.files) { file.path = resolved.path + encodeURIComponent(file.name) + (file.mimeType === FOLDER_MIME ? '/' : ''); file.drive = client.index; if (counts.get(file.name)! > 1) file.duplicate = true; }
-  return c.json({ ...resolved, ...page, totalSize: total() });
+  let files=page.files;
+  if(c.env.USERS_DB){const folders=files.filter(f=>f.mimeType===FOLDER_MIME).map(f=>f.id),covers=new Map<string,string>();
+   for(let i=0;i<folders.length;i+=80){const group=folders.slice(i,i+80);const rows=await c.env.USERS_DB.prepare('SELECT folder_id,image_id FROM rin_folder_cover WHERE folder_id IN ('+group.map(()=>'?').join(',')+')').bind(...group).all<{folder_id:string;image_id:string}>();for(const row of rows.results)covers.set(row.folder_id,row.image_id);}
+   files=files.map(f=>({...f,coverId:covers.get(f.id)}));
+  }
+  return c.json({ ...resolved, ...page,files, totalSize: total() });
 });
 // Folder totals for one listing page, fetched after the files are already on screen.
 drive.get('/sizes', async c => {
