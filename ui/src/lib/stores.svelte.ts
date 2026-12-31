@@ -59,7 +59,7 @@ export async function refreshQuota() { try { appState.quota = await api.quota();
 export function invalidateDirectory() { appState.directory = { path: '', files: [], updated: 0 }; forgetListings(); }
 export async function endSession() {
   await api.logout();
-  if (appState.config) appState.config = { ...appState.config, admin: false, viewer: null };
+  if (appState.config) appState.config = { ...appState.config, admin: false, viewer: null, permissions: [] };
   invalidateDirectory();
   if (appState.config?.public === false) {
     appState.breadcrumbs = []; appState.currentPath = '/'; appState.quota = null; appState.quotaError = '';
