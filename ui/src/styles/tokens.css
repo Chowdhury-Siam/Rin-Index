@@ -327,3 +327,6 @@
     --duration-slow: 0ms;
   }
 }
+
+:root.amoled-mode[data-scheme="dark"] { --ground:#000; --surface:#000; --surface-nav:#000; --surface-raised:#101010; --surface-sunken:#080808; --surface-float:#141414; }
+:root { --accent:var(--custom-accent, light-dark(oklch(0.16 0 0), oklch(0.98 0 0))); }
