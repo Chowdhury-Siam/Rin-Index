@@ -7,7 +7,7 @@
   import Progress from './Progress.svelte';
   import SiteFooter from './SiteFooter.svelte';
   import { appState, toggleTheme, endSession, toast } from '../lib/stores.svelte';
-  import { message, browseUrl, crumbUrl, searchUrl, parseLocation } from '../lib/api';
+  import { message, browseUrl, crumbUrl, searchUrl, parseLocation, canWrite } from '../lib/api';
   import { bytes } from '../lib/format';
   import { uploadQueue } from '../lib/uploads.svelte';
   let { children }: { children: Snippet } = $props();
@@ -22,8 +22,9 @@
     ...(appState.config?.multiDrive ? [{ label: appState.config.rootLabel || 'All drives', href: '/', icon: 'grid' as const, current: route === '/' }] : []),
     { label: 'Files', href: browseUrl(appState.currentPath), icon: 'folder', current: !!gdi && !gdi.command },
     { label: 'Search', href: searchUrl(''), icon: 'search', current: gdi?.command === 'search' },
-    ...(appState.config?.admin && !appState.config.readOnly ? [{ label: 'Uploads', href: '/uploads?' + new URLSearchParams({ drive: String(appState.drive), path: appState.currentPath }), icon: 'upload' as const, current: route === '/uploads' }] : []),
-    ...(appState.config?.adminEnabled || appState.config?.viewer ? [{ label: appState.config?.admin ? 'Admin session' : appState.config?.viewer ? 'Account' : 'Admin sign in', href: '/login', icon: 'shield' as const, current: route === '/login' }] : [])
+    ...(canWrite(appState.config, 'upload') ? [{ label: 'Uploads', href: '/uploads?' + new URLSearchParams({ drive: String(appState.drive), path: appState.currentPath }), icon: 'upload' as const, current: route === '/uploads' }] : []),
+    ...(appState.config?.admin ? [{ label: 'User management', href: '/users', icon: 'shield' as const, current: route === '/users' }] : []),
+    ...(appState.config?.adminEnabled || appState.config?.managedUsersEnabled || appState.config?.viewer ? [{ label: appState.config?.admin ? 'Admin session' : appState.config?.viewer ? 'Account' : appState.config?.managedUsersEnabled ? 'Sign in' : 'Admin sign in', href: '/login', icon: 'shield' as const, current: route === '/login' }] : [])
   ]);
   const viewerName = $derived(appState.config?.viewer?.replace(/^google:/, '') || '');
   const quota = $derived(appState.quota?.storageQuota);
