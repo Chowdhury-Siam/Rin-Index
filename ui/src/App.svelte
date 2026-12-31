@@ -65,7 +65,7 @@
   {#if appState.configError}<div class="feedback config-feedback" data-tone="danger" role="alert"><span>{appState.configError}</span><button class="btn-quiet" type="button" onclick={() => { void load(); }}>Reconnect</button></div>{/if}
   {#if location_ && !driveExists}<EmptyState title="Drive not found" description="This index has no drive at that address."><a class="btn btn-primary" href="/0:/">Open the first drive</a></EmptyState>
   {:else if location_?.command === 'search'}{#key location_.drive}<SearchPage />{/key}
-  {:else if location_ && !location_.command}{#if location_.path.endsWith('/')}<BrowserPage path={location_.path} />{:else}{#key location_.path}<PreviewPage path={location_.path} />{/key}{/if}
+  {:else if location_ && !location_.command}{#if location_.path.endsWith('/')}<BrowserPage path={location_.path} />{:else}{#key location_.drive}<PreviewPage path={location_.path} />{/key}{/if}
   {:else if location_}<EmptyState title="Page not found" description="This address doesn’t point to a page in your index."><a class="btn btn-primary" href="/0:/">Browse files</a></EmptyState>
   {:else if route === '/'}{#if appState.config?.multiDrive}<DrivesPage />{:else}<div class="loading-state" role="status"><span class="spinner"></span>Opening your files…</div>{/if}
   {:else if route === '/uploads'}<UploadPage />
