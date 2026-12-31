@@ -31,7 +31,11 @@ export interface Breadcrumb { name: string; path: string; id: string; duplicate?
 export interface Listing extends DriveListResponse { folder: DriveFile; breadcrumbs: Breadcrumb[]; path: string; drive: number; totalSize: number | null }
 export interface DisplayConfig { theme: 'dark' | 'light' | 'system'; accent: string; hue: number; tint: number; showSizes: boolean; showModified: boolean; showQuota: boolean; renderReadme: boolean; renderHead: boolean; videoDownload: boolean; audioDownload: boolean }
 export interface FooterConfig { hidden: boolean; text: string; link: string; contact: string; credit: boolean }
+export const USER_PERMISSIONS = ['upload', 'rename', 'move', 'trash', 'createFolder'] as const;
+export type UserPermission = typeof USER_PERMISSIONS[number];
+export interface ManagedUser { id: string; username: string; permissions: UserPermission[]; enabled: boolean }
 export interface PublicConfig {
+  permissions?: UserPermission[]; managedUsersEnabled?: boolean;
   siteName: string; rootLabel: string; public: boolean; readOnly: boolean; admin: boolean; adminEnabled: boolean; adminPassword: boolean; version: string;
   viewer: string | null; signInRequired: boolean; signIn: { password: boolean; google: boolean; adminGoogle: boolean };
   multiDrive: boolean; searchAll: boolean; drives: { name: string }[]; folderPasswords: boolean; pageSize: number; display: DisplayConfig; footer: FooterConfig;
