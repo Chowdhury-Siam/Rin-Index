@@ -9,6 +9,7 @@ import type { DriveClient } from './drive-client';
 import { FOLDER_MIME, type DriveFile } from '../../shared/types';
 import { quote } from './drive-client';
 import { settings } from '../settings';
+import { scope } from './workspace';
 import { tokenKey } from './oauth';
 import { base64url, safeEqual, throttle } from '../middleware/auth';
 
@@ -70,6 +71,7 @@ async function lockedTrees(client: DriveClient): Promise<Record<string, string[]
  * visitor already passed `requireFolderAccess` for; locks on that chain stay open, every other lock hides its tree.
  */
 export async function hideLocked(c: Context<AppEnv>, client: DriveClient, files: DriveFile[], verified: string[] = []) {
+  if(c.get('member')?.policy?.restrictRead){const allowed:DriveFile[]=[];for(const f of files){try{const a=await client.contained(f.id);scope(c,client,[...a.ancestors,...(f.mimeType===FOLDER_MIME?[f.id]:[])]);allowed.push(f);}catch{/* fail closed */}}files=allowed;}
   if (c.get('admin') || !settings(c.env).folderPasswords || !files.length) return files;
   const hidden = new Set(Object.entries(await lockedTrees(client)).filter(([lock]) => !verified.includes(lock)).flatMap(([, tree]) => tree));
   return files.filter(file => !file.parents?.some(parent => hidden.has(parent)));
@@ -83,6 +85,7 @@ async function proof(env: Env, folderId: string, password: string) {
 /** Throws 401 unless this visitor unlocked the nearest protected folder (admins always pass). */
 export async function requireFolderAccess(c: Context<AppEnv>, client: DriveClient, chain: string[]) {
   if (c.get('admin')) return;
+  scope(c,client,chain);
   const lock = await protectingFolder(client, chain);
   if (!lock) return;
   // The proof changes when the password changes, so old unlocks stop working at once.
@@ -92,6 +95,7 @@ export async function requireFolderAccess(c: Context<AppEnv>, client: DriveClien
 
 /** Checks a folder password and remembers the unlock in an HttpOnly cookie. */
 export async function unlockFolder(c: Context<AppEnv>, client: DriveClient, chain: string[], password: string) {
+  scope(c,client,chain);
   const lock = await protectingFolder(client, chain);
   if (!lock) return false;
   await throttle(c);
