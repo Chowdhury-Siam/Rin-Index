@@ -5,7 +5,7 @@ import { cacheFor, STABLE_TTL } from './cache-store';
 import { oauth, tokenKey } from './oauth';
 import { settings } from '../settings';
 export const API = 'https://www.googleapis.com/drive/v3';
-export const FILE_FIELDS = 'id,name,mimeType,parents,size,modifiedTime,createdTime,md5Checksum,trashed,driveId,capabilities(canDownload,canRename,canTrash,canMoveItemWithinDrive)';
+export const FILE_FIELDS = 'id,name,mimeType,parents,size,quotaBytesUsed,modifiedTime,createdTime,md5Checksum,trashed,driveId,capabilities(canDownload,canRename,canTrash,canMoveItemWithinDrive)';
 export const FOLDER_SIZE_PAGE_BUDGET = 40;
 /** What every listing and search leaves out. Shortcuts, Forms and Sites can't be downloaded, so Google Drive Index hides them too. */
 export const VISIBLE = "trashed = false and name != '.password' and mimeType != 'application/vnd.google-apps.shortcut' and mimeType != 'application/vnd.google-apps.form' and mimeType != 'application/vnd.google-apps.site'";
@@ -163,21 +163,22 @@ export class DriveClient {
     return { file: found.files[0], parent, path: parent.path + encodeURIComponent(name) + (found.files[0].mimeType === FOLDER_MIME ? '/' : '') };
   }
   /** Where an item sits in this drive. `ancestors` lists folder IDs from the drive root down to the item's parent. */
-  async contained(id: string): Promise<{ file: DriveFile; path: string; drive: number; ancestors: string[] }> {
-    const root = await this.root(), file = await this.file(validId(id));
+  async contained(id: string, fresh=false): Promise<{ file: DriveFile; path: string; drive: number; ancestors: string[] }> {
+    const metadata=(id:string)=>fresh?this.json<DriveFile>('/files/'+validId(id),{fields:FILE_FIELDS}):this.file(id);
+    const root = await this.root(), file = await metadata(validId(id));
     if (file.trashed || file.name.toLowerCase() === '.password') throw new HTTPException(404, { message: 'Item not found inside this index.' });
     let current = file; const names: string[] = [], ancestors: string[] = []; const seen = new Set<string>();
     while (current.id !== root.id) {
       if (seen.has(current.id) || names.length >= 32 || !current.parents?.length || current.trashed || current.name.toLowerCase() === '.password') throw new HTTPException(404, { message: 'Item not found inside this index.' });
-      seen.add(current.id); names.unshift(encodeURIComponent(current.name)); current = await this.file(current.parents[0]); ancestors.unshift(current.id);
+      seen.add(current.id); names.unshift(encodeURIComponent(current.name)); current = await metadata(current.parents[0]); ancestors.unshift(current.id);
     }
     return { file, path: '/' + names.join('/') + (file.mimeType === FOLDER_MIME && names.length ? '/' : ''), drive: this.index, ancestors };
   }
   /** Finds which configured drive holds an item, trying this drive first (Google Drive Index's id2path). */
-  async locate(id: string) {
+  async locate(id: string,fresh=false) {
     const order = [this.index, ...settings(this.env).drives.map((_, i) => i).filter(i => i !== this.index)];
     for (const index of order) {
-      try { return await this.forDrive(index).contained(id); }
+      try { return await this.forDrive(index).contained(id,fresh); }
       catch (error) { if (!(error instanceof HTTPException) || (error.status !== 404 && error.status !== 503)) throw error; }
     }
     throw new HTTPException(404, { message: 'Item not found inside this index.' });
