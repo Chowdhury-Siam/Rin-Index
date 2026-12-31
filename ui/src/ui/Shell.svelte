@@ -52,4 +52,4 @@
 </div>
 <Toast />
 
-<style>.language-select{max-width:5rem;min-height:2rem;padding:.25rem;font-size:.8rem}</style>
+<style>.language-select{flex:0 0 4rem;width:4rem;min-width:0;min-height:var(--control-height);padding:0 .4rem;text-align:center;font-size:.8rem;border-radius:var(--radius);appearance:auto;-webkit-appearance:auto}</style>
