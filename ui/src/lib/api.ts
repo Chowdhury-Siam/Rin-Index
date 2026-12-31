@@ -1,4 +1,5 @@
-import type { UserPermission, ManagedUser, DriveFile, DriveAboutResponse, Listing, PublicConfig, DriveListResponse, MutationResult, UploadSession, Breadcrumb } from '../../../shared/types';
+import {translateCurrent as t} from './i18n';
+import type { UserPermission, UserPolicy, ManagedUser, Activity, TrashItem, SitePreferences, DriveFile, DriveAboutResponse, Listing, PublicConfig, DriveListResponse, MutationResult, UploadSession, Breadcrumb } from '../../../shared/types';
 const FOLDER = 'application/vnd.google-apps.folder';
 export class ApiError extends Error { constructor(message: string, readonly status: number, readonly passwordRequired = false) { super(message); } }
 export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -30,8 +31,23 @@ export function parseLocation(pathname: string) {
 
 export function canWrite(config: PublicConfig | null, permission: UserPermission) { return !!config && !config.readOnly && (config.admin || !!config.permissions?.includes(permission)); }
 export const api = {
+  shares:()=>request<{shares:{token:string;file_id:string;name:string;expires:number;limit_count:number;count:number;mode:"file"|"folder"|"upload";max_file_bytes:number}[]}>('/api/admin/shares'),
+  createShare:(body:{fileId:string;days:number;limit:number;password:string;mode?:"file"|"folder"|"upload";maxFileBytes?:number})=>json<{url:string}>('/api/admin/shares',body),
+  revokeShare:(token:string)=>request('/api/admin/shares/'+encodeURIComponent(token),{method:'DELETE'}),
+  backup:(passphrase:string)=>json<Record<string,unknown>>('/api/admin/workspace/backup',{passphrase}),
+  restoreBackup:(passphrase:string,backup:unknown)=>json<{ok:boolean;counts:Record<string,number>}>('/api/admin/workspace/restore',{passphrase,backup,confirm:'RESTORE'}),
+  dashboard:()=>request<{usage:{activityRows:number;shares:number;reservations:number;covers:number}|null;users:number;sessions:number;events:Activity[];stats:{actor:string;action:string;count:number;bytes:number}[];trash:TrashItem[]}>('/api/admin/workspace/dashboard'),
+  preferences:()=>request<{preferences:SitePreferences}>('/api/admin/workspace/preferences'),
+  savePreferences:(body:SitePreferences)=>json<{preferences:SitePreferences}>('/api/admin/workspace/preferences',body,'PUT'),
+  cover:(folderId:string,imageId?:string)=>json("/api/admin/workspace/cover",{folderId,imageId},"PUT"),
+  trashAction:(id:string,action:'restore'|'delete')=>json<{ok:boolean}>('/api/admin/workspace/trash/'+encodeURIComponent(id),{action}),
+  reconcileStorage:(id:string,after:string|null,pendingAfter:string|null)=>json<{used:number;reserved:number;updated:number;removed:number;unresolved:number;next:string|null;pendingNext:string|null}>('/api/admin/users/'+encodeURIComponent(id)+'/reconcile-storage',{after,pendingAfter}),
+  userSessions:(id:string)=>request<{sessions:{expires:number}[]}>('/api/admin/users/'+encodeURIComponent(id)+'/sessions'),
+  revokeSessions:(id:string)=>request<{ok:boolean}>('/api/admin/users/'+encodeURIComponent(id)+'/sessions',{method:'DELETE'}),
+  changePassword:(current:string,next:string)=>json<{ok:boolean}>('/api/auth/password',{current,next}),
+  copy:(path:string,id:string,name:string,to:string,folderId:string)=>json<{item:DriveFile}>('/api/manage/copy?'+withDrive({}),{path,id,name,to,folderId}),
   users: () => request<{ users: ManagedUser[] }>('/api/admin/users'),
-  saveUser: (body: {username: string; password?: string; permissions: UserPermission[]; enabled: boolean}, id?: string) => json<{user: ManagedUser}>('/api/admin/users' + (id ? '/' + encodeURIComponent(id) : ''), body, id ? 'PATCH' : 'POST'),
+  saveUser: (body: {username: string; password?: string; permissions: UserPermission[]; enabled: boolean;policy?:UserPolicy}, id?: string) => json<{user: ManagedUser}>('/api/admin/users' + (id ? '/' + encodeURIComponent(id) : ''), body, id ? 'PATCH' : 'POST'),
   deleteUser: (id: string) => request<{ok: boolean}>('/api/admin/users/' + encodeURIComponent(id), {method: 'DELETE'}),
   config: () => request<PublicConfig>('/api/config', { cache: 'no-store' }),
   session: () => request<{ admin: boolean; adminEnabled: boolean; viewer: string | null }>('/api/auth/session', { cache: 'no-store' }),
@@ -61,7 +77,7 @@ export const api = {
     }
     return results;
   },
-  uploadSession: (file: File, path: string, signal: AbortSignal, drive = activeDrive) => json<UploadSession>('/api/uploads/session?' + withDrive({}, drive), { name: file.name, size: file.size, type: file.type, path, folderId: folderHints.get(drive + ':' + path) || '' }, 'POST', signal)
+  uploadSession: (file: File, path: string, signal: AbortSignal, drive = activeDrive, overwrite=false) => json<UploadSession>('/api/uploads/session?' + withDrive({}, drive), { name: file.name, size: file.size, type: file.type, path, overwrite, folderId: folderHints.get(drive + ':' + path) || '' }, 'POST', signal)
 };
 
 export const rawUrl = (id: string, download = false) => `/api/raw/${encodeURIComponent(id)}${download ? '?download=1' : ''}`;
@@ -89,4 +105,4 @@ export function canDownload(file: DriveFile, config: PublicConfig | null) {
 }
 /** Kept for links by ID; resolves to the item's `/N:/path` address. */
 export const previewUrl = (id: string) => '/open/' + encodeURIComponent(id) + '?a=view';
-export const message = (error: unknown) => error instanceof Error ? error.message : 'The action failed. Try again.';
+export const message = (error: unknown) => t(error instanceof Error ? error.message : 'The action failed. Try again.');
