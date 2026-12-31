@@ -17,7 +17,8 @@ drive.get('/config', async c => {
     // Visitors who still need to sign in never trigger a Drive token request.
     readOnly: signInRequired ? true : (await c.get('drive').token()).readOnly,
     admin: c.get('admin'), adminEnabled: s.adminEnabled, adminPassword: !!c.env.ADMIN_PASSWORD, viewer: c.get('viewer') || null, version: VERSION,
-    signInRequired, signIn: { password: s.viewers.length > 0, google: s.googleLogin, adminGoogle: s.googleLogin && s.adminEmails.length > 0 },
+    permissions: c.get('member')?.permissions || [], managedUsersEnabled: !!c.env.USERS_DB,
+    signInRequired, signIn: { password: s.viewers.length > 0 || !!c.env.USERS_DB, google: s.googleLogin, adminGoogle: s.googleLogin && s.adminEmails.length > 0 },
     multiDrive: s.multiDrive, searchAll: s.searchAll, drives: s.drives.map(d => ({ name: d.name })),
     folderPasswords: s.folderPasswords, pageSize: s.pageSize,
     display: { theme: s.display.theme, accent: s.display.accentName, hue: s.display.accent.hue, tint: s.display.accent.tint,
