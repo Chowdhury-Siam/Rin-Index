@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
 import { requireAdmin } from '../middleware/auth';
-import { listUsers, saveUser, removeUser } from '../services/managed-users';
+import { listUsers, saveUser, removeUser, sessions, revokeAll } from '../services/managed-users';
+import {reconcileStorage} from '../services/storage';
 import { readJson } from '../services/drive-client';
 const users = new Hono<AppEnv>();
 users.use('*', requireAdmin);
@@ -9,4 +10,7 @@ users.get('/', async c => c.json({ users: await listUsers(c.env) }));
 users.post('/', async c => c.json({ user: await saveUser(c.env, await readJson(c.req.raw)) },201));
 users.patch('/:id', async c => c.json({ user: await saveUser(c.env, await readJson(c.req.raw),c.req.param('id')) }));
 users.delete('/:id', async c => { await removeUser(c.env,c.req.param('id')); return c.json({ ok: true }); });
+users.get('/:id/sessions',async c=>c.json({sessions:await sessions(c.env,c.req.param('id'))}));
+users.delete('/:id/sessions',async c=>{await revokeAll(c.env,c.req.param('id'));return c.json({ok:true});});
+users.post('/:id/reconcile-storage',async c=>{const body=await readJson<{after?:string|null;pendingAfter?:string|null}>(c.req.raw);return c.json(await reconcileStorage(c,c.req.param('id'),body.after===null?null:body.after||'',body.pendingAfter===null?null:body.pendingAfter||''));});
 export default users;
