@@ -4,15 +4,14 @@
   import type { DriveFile } from '../../../shared/types';
   import { FOLDER_MIME } from '../../../shared/types';
   import Icon from './Icon.svelte';
-  import { itemUrl, downloadUrl, canDownload, canWrite } from '../lib/api';
+  import { downloadUrl, canDownload, canWrite } from '../lib/api';
   import { toast, appState } from '../lib/stores.svelte';
   import { floating } from '../lib/floating';
   import { pop, shrink } from '../lib/motion';
-  let { file, manageable = false, onmanage }: { file: DriveFile; manageable?: boolean; onmanage?: (action: 'rename' | 'move' | 'trash' | 'copy', file: DriveFile) => void } = $props();
+  let { file, href, manageable = false, onmanage }: { file: DriveFile; href: string; manageable?: boolean; onmanage?: (action: 'rename' | 'move' | 'trash' | 'copy', file: DriveFile) => void } = $props();
   let open = $state(false), trigger = $state<HTMLButtonElement | null>(null), menu = $state<HTMLDivElement | null>(null), error = $state('');
   const id = $props.id();
   const folder = $derived(file.mimeType === FOLDER_MIME);
-  const href = $derived(itemUrl(file));
   function close(restore = true) { open = false; if (restore) trigger?.focus(); }
   async function show() { error = ''; open = true; await tick(); menu?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }
   function manage(action: 'rename' | 'move' | 'trash' | 'copy') { close(); onmanage?.(action, file); }
@@ -27,8 +26,7 @@
     }
   }
 </script>
-<svelte:window onresize={() => { if (window.innerWidth > 640) close(false); }} />
-<span class="mobile-file-actions"><button bind:this={trigger} class="btn-icon" type="button" aria-label={t("More actions for ") + file.name} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onclick={() => open ? close() : show()} onkeydown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); void show(); } }}><Icon name="more" size={18} /></button></span>
+<span class="file-more-actions"><button bind:this={trigger} class="btn-icon" type="button" aria-label={t("More actions for ") + file.name} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onclick={() => open ? close() : show()} onkeydown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); void show(); } }}><Icon name="more" size={18} /></button></span>
 {#if open}
   <div bind:this={menu} {id} class="file-menu" role="menu" tabindex="-1" aria-label={t("Actions for ") + file.name} onkeydown={keys} use:floating={{ anchor: trigger, align: 'end', onclose: () => close(false) }} in:pop out:shrink>
     <p class="truncate">{file.name}</p>
@@ -45,14 +43,11 @@
   </div>
 {/if}
 <style>
-  .mobile-file-actions { display: none; }
-  .mobile-file-actions > button { background: transparent; border-color: transparent; box-shadow: none; }
-  .mobile-file-actions > button:hover { background: var(--hover); }
+  .file-more-actions { display: inline-flex; flex-shrink: 0; }
   .file-menu { z-index: var(--layer-popover); width: 16rem; padding: var(--space-1); overflow-y: auto; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-float); box-shadow: var(--shadow-float); }
   .file-menu > p { color: var(--text-muted); font-size: var(--text-xs); padding: var(--space-3); margin: 0; }
   .file-menu > a, .file-menu > button { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); width: 100%; min-height: 2.75rem; padding: var(--space-2) var(--space-3); border: 0; box-shadow: none; border-radius: var(--radius-sm); background: transparent; text-align: left; text-decoration: none; font-size: var(--text-small); }
   .file-menu > :is(a, button):hover, .file-menu > :is(a, button):focus-visible { background: var(--selected); }
   .menu-divider { border-top: 1px solid var(--line); margin: var(--space-1); }
   .menu-error { padding: var(--space-3); }
-  @media (max-width: 40rem) { .mobile-file-actions { display: block; } }
 </style>
