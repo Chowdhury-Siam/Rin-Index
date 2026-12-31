@@ -75,17 +75,7 @@ export async function throttle(c: Context<AppEnv>) {
 }
 
 export const session = createMiddleware<AppEnv>(async (c, next) => {
-  // This authority is request-local and never creates a browser session.
-  const path = c.req.path;
-  const allowed = path.startsWith('/api/uploads/') || (c.req.method === 'GET' && path === '/api/files');
-  const authorization = c.req.header('Authorization') || '';
-  if (allowed && c.env.API_TOKEN && /^Bearer(?:\s|$)/i.test(authorization)) {
-    const match = /^Bearer ([^\s,]+)$/i.exec(authorization);
-    if (!match || !await safeEqual(match[1], c.env.API_TOKEN)) throw new HTTPException(401, { message: 'Invalid API token.' });
-    c.set('admin', true);
-  } else {
-    c.set('admin', await verifySession(c.env, getCookie(c, COOKIE)));
-  }
+  c.set('admin', await verifySession(c.env, getCookie(c, COOKIE)));
   const member = c.get('admin') ? null : await readMember(c.env, getCookie(c, MEMBER_COOKIE));
   c.set('member', member);
   c.set('viewer', member?.username || await verifyViewer(c.env, getCookie(c, VIEWER_COOKIE)));
@@ -107,8 +97,7 @@ export const requirePermission = (permission: UserPermission) => createMiddlewar
 });
 export const sameOrigin = createMiddleware<AppEnv>(async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
-    // CLI Bearer requests normally have neither header and already pass this check.
-    // Keep rejecting cross-site browser mutations, even with an Authorization header.
+    // Reject cross-site browser mutations.
     const origin = c.req.header('Origin');
     if ((origin && origin !== new URL(c.req.url).origin) || c.req.header('Sec-Fetch-Site') === 'cross-site') throw new HTTPException(403, { message: 'Cross-site requests are refused.' });
   }
@@ -120,7 +109,7 @@ type Kind = 'open' | 'page' | 'api' | 'media' | 'signed';
 /** What a request reaches: the app's pages, its API, a file, or a signed download link. */
 function classify(c: Context<AppEnv>): Kind {
   const url = new URL(c.req.url), path = url.pathname, read = c.req.method === 'GET' || c.req.method === 'HEAD';
-  if (path.startsWith('/api/auth/') || path === '/api/config' || path === '/logout') return 'open';
+  if (/^\/api\/share\/[A-Za-z0-9_-]{43}(?:\/(?:open|list|download\/[A-Za-z0-9_-]{1,128}|uploads\/(?:session|chunk|status)))?$/.test(path) || path.startsWith('/api/auth/') || path === '/api/config' || path === '/logout') return 'open';
   if (path === '/download.aspx') return 'signed';
   if (MEDIA.test(path)) return 'media';
   if (path.startsWith('/api/') || path === '/findpath' || (path === '/' && url.searchParams.has('driveid'))) return 'api';
