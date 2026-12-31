@@ -1,6 +1,7 @@
 import type { Breadcrumb, PublicConfig, DriveAboutResponse, DriveFile } from '../../../shared/types';
 import { api, parseLocation, setActiveDrive } from './api';
 import { forgetListings } from './listing-cache';
+import type { FolderOrder } from './folder-playback';
 export const appState = $state({
   url: new URL(location.href),
   config: null as PublicConfig | null,
@@ -10,6 +11,7 @@ export const appState = $state({
   breadcrumbs: [] as Breadcrumb[],
   currentPath: '/',
   drive: 0,
+  folderOrder: { sort: 'name', dir: 'asc' } as FolderOrder,
   directory: { path: '', files: [] as DriveFile[], updated: 0 },
   scheme: document.documentElement.dataset.scheme === 'light' ? 'light' : 'dark',
   toasts: [] as { id: number; text: string; tone: 'success' | 'info' }[]
