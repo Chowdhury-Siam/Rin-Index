@@ -4,7 +4,7 @@ export type UploadStatus = 'queued' | 'uploading' | 'paused' | 'done' | 'cancell
 export interface UploadJob {
   /** The drive the upload targets, fixed when it is queued so browsing elsewhere cannot redirect it. */
   id: string; file: File; path: string; drive: number; status: UploadStatus; committed: number; sent: number;
-  chunkSize: number; speed: number; error: string; session?: UploadSession;
+  chunkSize: number; speed: number; error: string; session?: UploadSession; overwrite?:boolean;
 }
 const SPEED_WINDOW = 5000;
 export function nextChunk(size: number, max = MAX_CHUNK) { return Math.floor(Math.min(size * 2, max, MAX_CHUNK) / CHUNK_UNIT) * CHUNK_UNIT; }
@@ -14,12 +14,12 @@ export interface Transport {
   status(token: string, signal?: AbortSignal): Promise<UploadProgress>;
   cancel(token: string): Promise<unknown>;
 }
-const browserTransport: Transport = {
-  start: (job, signal) => api.uploadSession(job.file, job.path, signal, job.drive),
+export function uploadTransport(base='/api/uploads'):Transport {return {
+  start: (job, signal) => base==='/api/uploads'?api.uploadSession(job.file, job.path, signal, job.drive,job.overwrite):request<UploadSession>(base+'/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:job.file.name,size:job.file.size,type:job.file.type}),signal}),
   chunk(job, blob, signal, progress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('PUT', '/api/uploads/chunk'); xhr.setRequestHeader('X-Upload-Token', job.session!.token);
+      xhr.open('PUT', base+'/chunk'); xhr.setRequestHeader('X-Upload-Token', job.session!.token);
       xhr.setRequestHeader('Content-Range', job.file.size ? `bytes ${job.committed}-${job.committed + blob.size - 1}/${job.file.size}` : 'bytes */0');
       // Browsers derive Content-Length from this Blob; scripts cannot set that forbidden header.
       xhr.upload.onprogress = event => progress(event.loaded);
@@ -31,17 +31,20 @@ const browserTransport: Transport = {
       if (signal.aborted) reject(new DOMException('Upload interrupted', 'AbortError')); else xhr.send(blob);
     });
   },
-  status: (token, signal) => request<UploadProgress>('/api/uploads/status', { headers: { 'X-Upload-Token': token }, signal }),
-  cancel: token => request('/api/uploads/session', { method: 'DELETE', headers: { 'X-Upload-Token': token } })
-};
+  status: (token, signal) => request<UploadProgress>(base+'/status', { headers: { 'X-Upload-Token': token }, signal }),
+  cancel: token => request(base+'/session', { method: 'DELETE', headers: { 'X-Upload-Token': token } })
+};}
+const browserTransport=uploadTransport();
 export class UploadEngine {
   private active = new Map<string, AbortController>();
   constructor(private jobs: () => UploadJob[], private update: (job: UploadJob) => void, private transport = browserTransport, private sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms)), private complete = () => {}) {}
-  enqueue(files: { file: File; path: string; drive?: number }[]): UploadJob[] {
-    const jobs = files.map(({ file, path, drive = 0 }) => ({ id: crypto.randomUUID(), file, path, drive, status: 'queued' as const, committed: 0, sent: 0, chunkSize: START_CHUNK, speed: 0, error: '' }));
+  enqueue(files: { file: File; path: string; drive?: number;overwrite?:boolean }[]): UploadJob[] {
+    const jobs = files.map(({ file, path, drive = 0,overwrite }) => ({ id: crypto.randomUUID(), file, path, drive, overwrite,status: 'queued' as const, committed: 0, sent: 0, chunkSize: START_CHUNK, speed: 0, error: '' }));
     return jobs;
   }
-  pump() { for (const job of this.jobs()) { if (this.active.size >= 2) break; if (job.status === 'queued' && !this.active.has(job.id)) void this.run(job); } }
+  private concurrency=2;
+  setConcurrency(value:number){this.concurrency=Math.max(1,Math.min(4,Math.round(value)||2));this.pump();}
+  pump() { for (const job of this.jobs()) { if (this.active.size >= this.concurrency) break; if (job.status === 'queued' && !this.active.has(job.id)) void this.run(job); } }
   pause(job: UploadJob) { job.status = 'paused'; job.speed = 0; job.sent = job.committed; this.active.get(job.id)?.abort('paused'); this.update(job); }
   resume(job: UploadJob) { if (this.active.has(job.id)) return; job.status = 'queued'; job.error = ''; this.update(job); this.pump(); }
   async cancel(job: UploadJob) {
